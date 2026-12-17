@@ -309,6 +309,10 @@ Veritoken/
 | [docs/mainnet-deployment.md](docs/mainnet-deployment.md) | Step-by-step mainnet deployment with production checklist |
 | [docs/storage-patterns.md](docs/storage-patterns.md) | Storage tier rationale and TTL bump map for every `DataKey` |
 | [docs/incident-response.md](docs/incident-response.md) | Operational runbook: pause, key rotation, compromised verifier, upgrade |
+| [docs/emergency-pause-drill.md](docs/emergency-pause-drill.md) | Pause/unpause drill: participants, what a pause does and does not stop, evidence to retain, post-drill verification |
+| [docs/contract-error-catalog.md](docs/contract-error-catalog.md) | Every contract error code with scenario, likely cause, and recommended operator response |
+| [docs/compliance-rule-inventory-template.md](docs/compliance-rule-inventory-template.md) | Per-deployment inventory of transfer limits, holding periods, blocklists, pause state, and owner assumptions |
+| [docs/compliance-change-log-template.md](docs/compliance-change-log-template.md) | Change log template for blocklist and blocked-jurisdiction changes: requester, approver, effective time, affected addresses, rollback |
 | [docs/frontend-environment.md](docs/frontend-environment.md) | Reference for every frontend `VITE_*` variable: purpose, format, and which are required |
 | [docs/property-dividends.md](docs/property-dividends.md) | Dividend lifecycle for property tokens: holder prerequisites, distribution types, accrual, and claims |
 | [docs/glossary.md](docs/glossary.md) | Definitions of Veritoken terms: tiers, jurisdictions, verifiers, lockups, retirement receipts, dividend index |

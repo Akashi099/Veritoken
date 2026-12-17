@@ -24,6 +24,13 @@ For the versioning policy that governs when each version number is bumped, see t
 - `docs/release-process.md` — maintainer guide covering versioning policy, release branches, step-by-step release procedure, changelog format, pre-release tagging, and CI workflow reference
 - `docs/secret-safe-deployment.md` — documents which values are safe to share and which must stay private; covers environment variable injection patterns for local, Docker, and CI environments; guidance on shell history hygiene and detecting accidental leaks
 - `docs/rollback-and-recovery.md` — rollback and recovery guide covering frontend config revert, compliance rule correction, full contract code rollback (pause → snapshot → redeploy → replay state → update frontend → unpause), environment switch recovery, and emergency stop procedure; includes a decision tree and escalation guidance
+- `docs/contract-error-catalog.md` — every contract error code (116 across six contracts) with scenario, likely cause, and recommended operator response; cross-token transfer-denial mapping; known SDK message-table mismatches; a reproducible enum-to-catalog check (#1217)
+- `docs/compliance-change-log-template.md` — change log template for blocklist and blocked-jurisdiction changes with requester, approver, effective time, affected addresses, and rollback reason (#1215)
+- `docs/emergency-pause-drill.md` — pause/unpause drill covering participants, pause scope per token, hazards that can undo a pause, evidence to retain, and post-drill verification (#1214)
+- `docs/compliance-rule-inventory-template.md` — per-deployment inventory of transfer limits, holding periods, blocklists, pause state, and owner assumptions (#1212)
+
+### Fixed
+- `docs/contract-api-reference.md` — corrected the `get_blocklist` signature and the descriptions of `RwaError::AllowanceExpired`, `InvoiceError::CompliancePaused`, and `PropertyError::NoShares` to match the contract source
 
 ---
 

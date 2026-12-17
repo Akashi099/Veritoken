@@ -30,6 +30,8 @@ Use this when you need to stop **all token transfers immediately** — market di
 
 **Target time: under 5 minutes.**
 
+Rehearse this procedure before you need it with the [Emergency Pause and Unpause Drill](emergency-pause-drill.md), which also lists which contract functions a pause does **not** stop.
+
 ### Via CLI (fastest)
 
 ```bash
