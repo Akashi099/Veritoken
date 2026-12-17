@@ -206,11 +206,13 @@ The `invoice-token` contract tracks an invoice through a small set of on-chain s
 
 | State | Entered via | What happens on-chain |
 |---|---|---|
-| `Created` | `create` | Invoice metadata (face value, discount rate, due date, IPFS document anchor) is stored. No tokens exist yet. |
+| `Created` | `create_invoice` (or the constructor, for the first invoice) | Invoice metadata (face value, discount rate, due date, IPFS document anchor) is stored. No tokens exist yet. |
 | `Issued` | `issue` | Tokens are minted against the invoice. |
 | `PartiallySettled` | `partial_settle` | A partial payment is recorded against the invoice. Tokens are not moved. |
-| `FullySettled` | `settle` | The remaining payment is recorded and the invoice is fully settled. Tokens are not moved. |
-| `Redeemed` | `redeem` | Once the outstanding supply reaches zero, tokens are burned and the invoice is marked redeemed. |
+| `FullySettled` | `settle`, or `partial_settle` for the full face value | The full face value is recorded as settled. Tokens are not moved. |
+| `Redeemed` | `redeem` (or `burn` / `burn_from`) | When a settled invoice's token supply reaches zero, it is marked redeemed. |
+
+To check each transition and rejection against the contract, with the exact test that proves it, use the [invoice lifecycle validation worksheet](docs/invoice-lifecycle-validation-worksheet.md).
 
 Each action maps to a method in the [Invoice Token section of the contract API reference](docs/contract-api-reference.md), which documents the full lifecycle and method signatures. For the invoice token's role in the wider kit, see the [Contracts](#contracts) table above.
 
@@ -307,6 +309,10 @@ Veritoken/
 |---|---|
 | [docs/deployment-automation.md](docs/deployment-automation.md) | Resumable deployment, canonical manifests, and code/metadata verification |
 | [docs/mainnet-deployment.md](docs/mainnet-deployment.md) | Step-by-step mainnet deployment with production checklist |
+| [docs/contract-initialization-prerequisites.md](docs/contract-initialization-prerequisites.md) | Every constructor and `initialize` parameter, and the one-time setup before an asset contract is usable |
+| [docs/role-separation.md](docs/role-separation.md) | How issuer, admin, compliance operator, KYC verifier, pauser, and upgrader map to on-chain authority, with separation recommendations |
+| [docs/invoice-lifecycle-validation-worksheet.md](docs/invoice-lifecycle-validation-worksheet.md) | Invoice state transitions and rejections, each tied to a unit test |
+| [docs/event-name-review.md](docs/event-name-review.md) | Inventory of every contract event, and where the SDK and indexer names drift from it |
 | [docs/storage-patterns.md](docs/storage-patterns.md) | Storage tier rationale and TTL bump map for every `DataKey` |
 | [docs/incident-response.md](docs/incident-response.md) | Operational runbook: pause, key rotation, compromised verifier, upgrade |
 | [docs/frontend-environment.md](docs/frontend-environment.md) | Reference for every frontend `VITE_*` variable: purpose, format, and which are required |
