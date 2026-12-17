@@ -14,6 +14,8 @@ The KYC registry assigns every holder a numeric **tier** at approval time:
 | `1` | Accredited | Accredited investors (e.g. SEC Rule 501) |
 | `2` | Institutional | Banks, funds, and institutional counterparties |
 
+Only `0`, `1`, and `2` are valid tiers. For how verifiers should assign them per jurisdiction, see [Jurisdiction and Tier Guidance](kyc-jurisdiction-tier-guidance.md).
+
 The compliance engine's tier-based policy system allows administrators to define transfer constraints that depend on the **sender's tier** and the **recipient's tier**.  Tier policies are evaluated in addition to the global `ComplianceRules` — the most restrictive limit always wins.
 
 ---

@@ -182,25 +182,36 @@ Use this if a KYC verifier key has been compromised and may have approved fraudu
 
 ### Step 1 — Bulk-revoke all subjects approved by the verifier
 
-`revoke_all_by_verifier` is capped at 50 subjects per call. If the verifier approved more than 50 addresses, call repeatedly until it returns `revoked: 0`.
+`revoke_all_by_verifier` processes at most the first 50 entries of the verifier's subject index per call.
+
+> **Caution: repeat calls do not advance past entry 50.** The index is never pruned, so every call revisits the same first 50 entries. A `bulk_rvkd` event showing `revoked: 0` means nothing in those 50 is still approved. It does **not** mean every subject is revoked.
+>
+> If `get_subjects_by_verifier` returns more than 50 addresses for the compromised verifier, revoke the holders at index 50 and later with `revoke_batch`, submitted by a trusted verifier (max 20 per call). The bulk call also revokes holders that another verifier has since re-approved. See [Verifier Roster Review §6](kyc-verifier-roster-review.md#6-removing-or-bulk-revoking-a-verifier) for both checks.
 
 ```bash
 export COMPROMISED_VERIFIER=<verifier-address>
 
-# Run in a loop until no more subjects remain
-while true; do
-  stellar contract invoke \
-    --id "$KYC_ID" \
-    --source "$ADMIN_KEY" \
-    --network "$NETWORK" \
-    -- \
-    revoke_all_by_verifier \
-    --caller <ADMIN_ADDRESS> \
-    --verifier "$COMPROMISED_VERIFIER"
+# One call covers the first 50 index entries; repeating it does not reach further.
+stellar contract invoke \
+  --id "$KYC_ID" \
+  --source "$ADMIN_KEY" \
+  --network "$NETWORK" \
+  -- \
+  revoke_all_by_verifier \
+  --caller <ADMIN_ADDRESS> \
+  --verifier "$COMPROMISED_VERIFIER"
 
-  # Check the event log; stop when bulk_rvkd event shows revoked=0
-  break  # replace with real loop condition
-done
+# List index entries beyond the first 50; revoke any still Approved with revoke_batch.
+stellar contract invoke \
+  --id "$KYC_ID" \
+  --source "$ADMIN_KEY" \
+  --network "$NETWORK" \
+  --send=no \
+  -- \
+  get_subjects_by_verifier \
+  --verifier "$COMPROMISED_VERIFIER" \
+  --start 50 \
+  --limit 50
 ```
 
 ### Step 2 — Remove the verifier

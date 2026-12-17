@@ -24,6 +24,18 @@ For the versioning policy that governs when each version number is bumped, see t
 - `docs/release-process.md` — maintainer guide covering versioning policy, release branches, step-by-step release procedure, changelog format, pre-release tagging, and CI workflow reference
 - `docs/secret-safe-deployment.md` — documents which values are safe to share and which must stay private; covers environment variable injection patterns for local, Docker, and CI environments; guidance on shell history hygiene and detecting accidental leaks
 - `docs/rollback-and-recovery.md` — rollback and recovery guide covering frontend config revert, compliance rule correction, full contract code rollback (pause → snapshot → redeploy → replay state → update frontend → unpause), environment switch recovery, and emergency stop procedure; includes a decision tree and escalation guidance
+- `docs/kyc-approval-lifecycle.md` — every KYC holder state (`Missing`, `Approved`, `Expired`, `Revoked`, `Rejected`, `Pending`), transition, and required role, with a contract-to-test cross-reference (#1207)
+- `docs/kyc-jurisdiction-tier-guidance.md` — how to use tiers 0/1/2 and jurisdiction codes, what the contract does and does not enforce, and how a deployment declares supported jurisdictions (#1209)
+- `docs/kyc-verifier-roster-review.md` — repeatable review worksheet for active, revoked, expired, and backup verifiers (#1208)
+- `docs/kyc-expiry-reminder-checklist.md` — monitoring cadence and actions before, at, and after KYC approval expiry (#1210)
+
+### Fixed
+- `docs/mainnet-deployment.md` listed KYC tiers as `1`/`2`/`3`; corrected to `0` = Basic, `1` = Accredited, `2` = Institutional to match the contract
+- KYC `approve` / `revoke` CLI examples in `docs/mainnet-deployment.md`, `docs/troubleshooting.md`, and `docs/rollback-and-recovery.md` passed `--addr`; corrected to `--subject`
+- `add_verifier` / `remove_verifier` examples in `docs/mainnet-deployment.md` were missing the required `--caller` argument
+- `scripts/admin/add-verifier.sh` passed `--admin` instead of the contract's `--caller` parameter
+- `docs/incident-response.md` §3 no longer advises looping `revoke_all_by_verifier` until `revoked: 0`; that call never advances past the first 50 index entries
+- `docs/contract-api-reference.md` KYC Registry section: `lifecycle_count` renamed to the actual `get_lifecycle_count`; added `get_kyc_state`, `get_record_opt`, `verifier_log_count`; added error codes 9–17; corrected the `KycRecord.verifier` and `KycStatus::Pending` descriptions
 
 ---
 

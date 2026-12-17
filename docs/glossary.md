@@ -16,7 +16,7 @@ See [contract-api-reference.md — KYC Registry, Data structures](contract-api-r
 
 **Tier**
 A numeric KYC level assigned to a holder when approved. The defined levels are `0` Basic, `1` Accredited, and `2` Institutional. Compliance rules can require a minimum tier for a sender, a recipient, or a property token shareholder.
-See [tier-based-compliance.md — Overview](tier-based-compliance.md#overview).
+See [tier-based-compliance.md — Overview](tier-based-compliance.md#overview) and [kyc-jurisdiction-tier-guidance.md](kyc-jurisdiction-tier-guidance.md).
 
 **Jurisdiction**
 The country code recorded on a KYC record, in ISO-3166-1 alpha-2 format (for example `US` or `GB`). The compliance engine can block transfers by jurisdiction and can require that both parties share one.
