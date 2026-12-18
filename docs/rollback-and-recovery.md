@@ -159,7 +159,7 @@ stellar contract invoke \
   --network "$NETWORK" \
   -- revoke \
   --verifier "G...VERIFIER_ADDRESS" \
-  --addr "G...SUBJECT_ADDRESS"
+  --subject "G...SUBJECT_ADDRESS"
 ```
 
 ---
@@ -312,7 +312,7 @@ stellar contract invoke \
   --id "$NEW_KYC_ID" --source "$ADMIN_KEY" --network "$NETWORK" \
   -- approve \
   --verifier "G...VERIFIER" \
-  --addr "G...SUBJECT" \
+  --subject "G...SUBJECT" \
   --tier <tier> \
   --expiry <expiry> \
   --jurisdiction <jurisdiction>

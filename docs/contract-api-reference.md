@@ -181,6 +181,8 @@ below.
 **Crate:** `contracts/kyc-registry`  
 **Purpose:** On-chain registry of investor KYC approvals. Every token transfer calls `is_approved` on both parties before any balance changes.
 
+**Operator guides:** [Approval lifecycle](kyc-approval-lifecycle.md) (states, transitions, roles) · [Jurisdiction and tier guidance](kyc-jurisdiction-tier-guidance.md) · [Expiry-reminder checklist](kyc-expiry-reminder-checklist.md) · [Verifier roster review](kyc-verifier-roster-review.md)
+
 ### Roles and authorization
 
 Admin membership and verifier membership are independent. An admin must also be added as a verifier to make ordinary subject-level decisions. A verifier cannot manage admin or verifier membership unless separately granted the admin role.
@@ -200,7 +202,7 @@ Admin membership and verifier membership are independent. An admin must also be 
 ```rust
 pub struct KycRecord {
     pub status:       KycStatus,  // Pending | Approved | Rejected | Revoked
-    pub verifier:     Address,    // verifier who last acted on this record
+    pub verifier:     Address,    // verifier of the most recent approve (unchanged by reject/revoke/update_tier)
     pub tier:         u32,        // 0=Basic, 1=Accredited, 2=Institutional
     pub expiry:       u64,        // Unix timestamp; 0 = no expiry (see note below)
     pub jurisdiction: String,     // ISO-3166-1 alpha-2 (e.g. "US", "GB")
@@ -210,14 +212,14 @@ pub struct KycRecord {
 **Zero-expiry convention.** `expiry` is a Unix timestamp in seconds, with one special value:
 
 - `expiry = 0` means the approval **never expires**. It is a permanent approval and remains valid indefinitely.
-- `expiry > 0` is an absolute timestamp. Once the current ledger time passes that timestamp the record is **expired** and transfers are denied.
+- `expiry > 0` is an absolute timestamp. Once the current ledger time reaches that timestamp (ledger time ≥ `expiry`) the record is **expired** and transfers are denied.
 
 Zero is therefore *not* "the beginning of time" and must not be confused with a timestamp that has already elapsed. A record with `expiry = 0` is valid forever; a record with a past non-zero timestamp is expired. The value is set through [`approve`](#kyc-operations) (and `approve_batch`); see the [operator note](#approve-a-kyc-holder) for how to choose it.
 
 #### `KycStatus`
 | Value | Meaning |
 |---|---|
-| `Pending` | Record exists but not yet approved |
+| `Pending` | Reserved; no current entry point persists this status (see [lifecycle §2](kyc-approval-lifecycle.md#2-holder-states)) |
 | `Approved` | Active approval; transfers allowed |
 | `Rejected` | Rejected by a verifier |
 | `Revoked` | Previously approved, now revoked |
@@ -258,6 +260,15 @@ pub struct KycFullRecord {
 | 6 | `NotAdmin` | Caller is not in the admin list |
 | 7 | `EmptyAdminList` | Removing last admin would leave list empty |
 | 8 | `NotAuthorized` | Caller is neither the subject nor an admin |
+| 9 | `AlreadyAtSchemaVersion` | `migrate_schema` target equals the current schema version |
+| 10 | `MigrationVersionNotSequential` | `migrate_schema` target is not current version + 1 |
+| 11 | `BatchTooLarge` | `approve_batch` / `revoke_batch` given more than 20 subjects |
+| 12 | `AdminAlreadyExists` | Address is already an admin (`add_admin`, `propose_admin`, `accept_admin`) |
+| 13 | `InvalidTier` | `update_tier` called with `new_tier` greater than 2 |
+| 14 | `InvalidExpiry` | Non-zero `expiry` is at or before the current ledger timestamp |
+| 15 | `EmptyBatch` | `approve_batch` given an empty list |
+| 16 | `InvalidRevokeTier` | `revoke` on a record whose stored tier is greater than 2 |
+| 17 | `DuplicateHistoryEntry` | Next lifecycle-history or per-subject log slot is already occupied (storage-consistency guard) |
 
 ### Methods
 
@@ -303,7 +314,7 @@ revoke_batch(env, verifier: Address, subjects: Vec<Address>)  // max 20
 update_tier(env, verifier: Address, subject: Address, new_tier: u32)
 revoke_all_by_verifier(env, caller: Address, verifier: Address)  // admin-only, cap 50/call
 ```
-`approve` / `approve_batch` require the subject to have an ISO-3166-1 alpha-2 jurisdiction. `update_tier` only works on currently Approved subjects.
+`approve` / `approve_batch` require the subject to have an ISO-3166-1 alpha-2 jurisdiction. `update_tier` only works on subjects whose stored status is Approved (including expired ones) and only accepts tiers 0–2. `approve` / `approve_batch` do not range-check `tier`; pass only `0`, `1`, or `2` (see [tier guidance](kyc-jurisdiction-tier-guidance.md#3-what-the-contract-enforces)). For the full state/transition table see [kyc-approval-lifecycle.md](kyc-approval-lifecycle.md#4-transitions).
 
 **`expiry` argument (zero-expiry convention).** The `expiry` parameter is stored as-is in [`KycRecord.expiry`](#kycrecord):
 
@@ -331,13 +342,16 @@ These examples are illustrative only and are not a complete list of accepted jur
 #### Queries
 ```
 is_approved(env, addr: Address) → bool
-get_record(env, addr: Address) → KycRecord
+get_record(env, addr: Address) → KycRecord          // panics if no record
+get_record_opt(env, addr: Address) → Option<KycRecord>
+get_kyc_state(env, addr: Address) → KycState        // Missing|Approved|Expired|Revoked|Rejected|Pending
 get_tier(env, addr: Address) → u32
 get_subjects_by_verifier(env, verifier: Address, start: u32, limit: u32) → Vec<Address>
 get_lifecycle_history(env, subject: Address, start: u32, limit: u32) → Vec<KycTransition>
-lifecycle_count(env, subject: Address) → u32
+get_lifecycle_count(env, subject: Address) → u32
 get_expiring_soon(env, within_seconds: u64, start: u32, limit: u32) → Vec<ExpiringRecord>
 get_verifier_log(env, start: u32, limit: u32) → Vec<VerifierLogEntry>
+verifier_log_count(env) → u32
 get_full_record(env, requester: Address, subject: Address) → KycFullRecord
 ```
 
