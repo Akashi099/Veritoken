@@ -36,6 +36,9 @@ export function DraftBanner({ draft, onResume, onDiscard }: DraftBannerProps) {
       <span style={styles.text}>
         You have a draft saved locally in this browser from{" "}
         <strong>{relativeTime(draft.savedAt)}</strong>. It has not been submitted on-chain.
+        {" "}Saved form values expire {new Date(draft.expiresAt).toLocaleString()} (72 hours after saving by default).
+        They are stored in this browser’s local storage only. Clearing site data, private browsing ending,
+        or browser storage removal can lose the draft sooner; it does not sync across browsers or devices.
       </span>
       <div style={{ display: "flex", gap: "0.5rem", flexShrink: 0 }}>
         <button type="button" className="btn-accent" style={styles.btn} onClick={onResume}>

@@ -126,7 +126,7 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* Stats */}
+      {/* Stats — static repository facts, not live chain metrics */}
       <section style={styles.stats}>
         {STATS.map((s) => (
           <div key={s.label} className="card" style={styles.stat}>
@@ -140,6 +140,9 @@ export default function Dashboard() {
           </div>
         ))}
       </section>
+      <p className="muted" style={{ fontSize: "0.78rem", marginTop: "-2rem", marginBottom: "2.75rem" }}>
+        These numbers describe the repository's contract suite — not live on-chain activity. Connect a wallet and deploy to see real balances and transaction history.
+      </p>
 
       {/* Token Info */}
       {CONTRACT_IDS.rwaToken && (
@@ -238,6 +241,95 @@ export default function Dashboard() {
             </tbody>
           </table>
         </div>
+
+        {/* Blank-state guidance: shown when no contract IDs are present in the environment */}
+        {discovery.contracts.every((c) => !c.configured) && (
+          <div style={styles.blankState} role="status">
+            <div style={styles.blankStateIcon}>
+              <Icon.bolt size={20} />
+            </div>
+            <div>
+              <p style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.3rem" }}>
+                No contracts configured yet
+              </p>
+              <p className="muted" style={{ fontSize: "0.85rem", marginBottom: "0.75rem" }}>
+                All contract IDs show "Not configured" because{" "}
+                <code style={styles.inlineCode}>frontend/.env</code> does not contain any{" "}
+                <code style={styles.inlineCode}>VITE_*_CONTRACT_ID</code> values. Run the
+                deployment script to populate them, or copy an existing deployment's IDs
+                manually:
+              </p>
+              <ol style={styles.stepList}>
+                <li>
+                  <strong>Build the contracts</strong> —{" "}
+                  <code style={styles.inlineCode}>
+                    cargo build --release --target wasm32v1-none
+                  </code>
+                </li>
+                <li>
+                  <strong>Create a testnet identity</strong> —{" "}
+                  <code style={styles.inlineCode}>
+                    bash scripts/setup-identity.sh veritoken-dev
+                  </code>
+                </li>
+                <li>
+                  <strong>Deploy</strong> —{" "}
+                  <code style={styles.inlineCode}>
+                    bash scripts/deploy.sh veritoken-dev
+                  </code>{" "}
+                  (writes contract IDs to{" "}
+                  <code style={styles.inlineCode}>frontend/.env</code> automatically)
+                </li>
+                <li>
+                  <strong>Restart the dev server</strong> — Vite does not hot-reload{" "}
+                  <code style={styles.inlineCode}>.env</code> changes
+                </li>
+              </ol>
+              <p className="muted" style={{ fontSize: "0.8rem" }}>
+                See{" "}
+                <a href="https://github.com/abore9769/Veritoken/blob/main/docs/mainnet-deployment.md" target="_blank" rel="noreferrer">
+                  docs/mainnet-deployment.md
+                </a>{" "}
+                for mainnet setup and{" "}
+                <a href="https://github.com/abore9769/Veritoken/blob/main/docs/troubleshooting.md" target="_blank" rel="noreferrer">
+                  docs/troubleshooting.md
+                </a>{" "}
+                for common deployment errors.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Partial-configuration notice: shown when some but not all contracts are configured */}
+        {discovery.contracts.some((c) => !c.configured) &&
+          discovery.contracts.some((c) => c.configured) && (
+          <div
+            style={{
+              ...styles.blankState,
+              background: "var(--warning-soft, color-mix(in srgb, #e0a752 10%, transparent))",
+              border: "1px solid var(--warning, #e0a752)",
+            }}
+            role="status"
+          >
+            <div style={{ ...styles.blankStateIcon, background: "var(--warning-soft)", color: "var(--warning)" }}>
+              <Icon.shield size={20} />
+            </div>
+            <div>
+              <p style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.3rem" }}>
+                Partial configuration — some contracts are missing
+              </p>
+              <p className="muted" style={{ fontSize: "0.85rem" }}>
+                Contracts marked "Not configured" have no{" "}
+                <code style={styles.inlineCode}>VITE_*_CONTRACT_ID</code> in{" "}
+                <code style={styles.inlineCode}>frontend/.env</code>. Their asset
+                pages will load but all on-chain reads and writes will fail until the
+                IDs are set and the dev server is restarted. Re-run{" "}
+                <code style={styles.inlineCode}>bash scripts/deploy.sh veritoken-dev</code>{" "}
+                or add the missing IDs manually.
+              </p>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* My Status */}
@@ -351,6 +443,42 @@ const styles: Record<string, React.CSSProperties> = {
     gap: "1rem",
   },
   compliance: { marginTop: "2.75rem" },
+  blankState: {
+    display: "flex",
+    gap: "1rem",
+    alignItems: "flex-start",
+    marginTop: "1.25rem",
+    padding: "1rem 1.1rem",
+    borderRadius: 10,
+    background: "var(--accent-soft, color-mix(in srgb, #5b8def 10%, transparent))",
+    border: "1px solid var(--border)",
+  } as React.CSSProperties,
+  blankStateIcon: {
+    display: "grid",
+    placeItems: "center",
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    background: "var(--accent-soft)",
+    color: "var(--accent-2)",
+    flexShrink: 0,
+  } as React.CSSProperties,
+  stepList: {
+    paddingLeft: "1.25rem",
+    margin: "0 0 0.75rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.4rem",
+    fontSize: "0.85rem",
+  } as React.CSSProperties,
+  inlineCode: {
+    fontFamily: "monospace",
+    fontSize: "0.8em",
+    padding: "0.1em 0.35em",
+    borderRadius: 4,
+    background: "var(--surface-2)",
+    border: "1px solid var(--border)",
+  } as React.CSSProperties,
   complianceIcon: {
     display: "grid",
     placeItems: "center",

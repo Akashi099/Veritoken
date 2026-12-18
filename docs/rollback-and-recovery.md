@@ -91,6 +91,8 @@ Contract IDs are write-once at deploy time — reverting `.env` to the old IDs i
 
 Use this when `set_rules` was called with incorrect values (e.g. wrong `max_holders`, wrong `min_holding_period`, or accidental pause).
 
+Record every blocklist or blocked-jurisdiction correction, including the rollback reason, in the [jurisdiction and blocklist change log](compliance-change-log-template.md).
+
 ### Correct a misconfigured rule
 
 ```bash
@@ -159,7 +161,7 @@ stellar contract invoke \
   --network "$NETWORK" \
   -- revoke \
   --verifier "G...VERIFIER_ADDRESS" \
-  --addr "G...SUBJECT_ADDRESS"
+  --subject "G...SUBJECT_ADDRESS"
 ```
 
 ---
@@ -312,7 +314,7 @@ stellar contract invoke \
   --id "$NEW_KYC_ID" --source "$ADMIN_KEY" --network "$NETWORK" \
   -- approve \
   --verifier "G...VERIFIER" \
-  --addr "G...SUBJECT" \
+  --subject "G...SUBJECT" \
   --tier <tier> \
   --expiry <expiry> \
   --jurisdiction <jurisdiction>

@@ -24,7 +24,7 @@ stellar contract invoke \
   --network "$NETWORK" \
   --source-account "$IDENTITY" \
   -- add_verifier \
-  --admin "$ADMIN_ADDR" \
+  --caller "$ADMIN_ADDR" \
   --verifier "$VERIFIER"
 
 echo "Done."
