@@ -398,6 +398,12 @@ rate limit, wait a few minutes and retry.
 
 ## 6. Contract Invocation Errors
 
+For a transfer that fails, start with the
+[Transfer-Denial Troubleshooting Matrix](transfer-denial-troubleshooting.md).
+It shows how to get the exact deny reason from the compliance engine and
+what to do about it. For every contract error code, see the
+[Contract Error-Code Catalog](contract-error-catalog.md).
+
 ### `KycNotApproved` (error code 2) on `transfer`
 
 **Cause**
@@ -405,9 +411,10 @@ Both the sender and receiver must have an active, non-expired KYC record
 before any transfer is allowed.
 
 **Fix**
-Approve both addresses using the admin script:
+Approve both addresses using the admin script. It signs as `ADMIN_IDENTITY`,
+which must also be a registered verifier:
 ```bash
-bash scripts/admin/approve-kyc.sh <VERIFIER_IDENTITY> <HOLDER_ADDRESS>
+bash scripts/admin/approve-kyc.sh <HOLDER_ADDRESS> 1 0 US
 ```
 
 Or invoke the registry directly:
@@ -493,10 +500,12 @@ transaction or simulation failure.
 Every contract returns a numeric error code. The canonical tables live in
 [`docs/contract-api-reference.md`](./contract-api-reference.md):
 
-- [KYC Registry error table](./contract-api-reference.md#kyc-registry-errors)
-- [Compliance Engine error table](./contract-api-reference.md#compliance-engine-errors)
-- [RWA Token error table](./contract-api-reference.md#rwa-token-errors)
-- [Invoice Token error table](./contract-api-reference.md#invoice-token-errors)
+- [KYC Registry error table](./contract-api-reference.md#errors)
+- [Compliance Engine error table](./contract-api-reference.md#errors-1)
+- [RWA Token error table](./contract-api-reference.md#errors-2)
+- [Invoice Token error table](./contract-api-reference.md#errors-3)
+- [Property Token error table](./contract-api-reference.md#errors-4)
+- [Carbon Credit Token error table](./contract-api-reference.md#errors-5)
 
 Look up the contract that failed, then match the number to its variant name and
 description. The numeric code is the stable identifier — the human-readable
@@ -536,7 +545,7 @@ resolve it to a named error.
 ### 7.4 Worked example: `Error(Contract, #2)` on the KYC registry
 
 1. **Contract layer** — the KYC registry returns code `2`. The
-   [KYC Registry error table](./contract-api-reference.md#kyc-registry-errors)
+   [KYC Registry error table](./contract-api-reference.md#errors)
    maps `2` to `NotVerifier`: the signing address is not a registered verifier.
 2. **SDK layer** — `parseContractError("kyc", "Error(Contract, #2)")` returns
    the `NotVerifier` definition. `formatContractError("kyc", err)` renders the

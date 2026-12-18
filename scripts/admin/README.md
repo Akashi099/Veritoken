@@ -34,9 +34,26 @@ bash scripts/admin/add-verifier.sh <verifier_address>
 
 ---
 
+### `remove-verifier.sh`
+
+Remove an authorized KYC verifier. Approvals the verifier already issued stay
+active; read the
+[Verifier-Key Revocation Runbook](../../docs/verifier-key-revocation.md) first.
+
+```bash
+bash scripts/admin/remove-verifier.sh <verifier_address>
+```
+
+| Argument | Description |
+|---|---|
+| `verifier_address` | Stellar address to remove from the verifier list |
+
+---
+
 ### `approve-kyc.sh`
 
-Approve KYC for an investor.
+Approve KYC for an investor. The signing identity (`ADMIN_IDENTITY`) is passed
+as the verifier, so it must be a registered verifier.
 
 ```bash
 bash scripts/admin/approve-kyc.sh <subject_address> <tier> <expiry_timestamp> <jurisdiction>
@@ -58,7 +75,8 @@ bash scripts/admin/approve-kyc.sh GA... 1 1735689600 US
 
 ### `revoke-kyc.sh`
 
-Revoke KYC approval for an investor.
+Revoke KYC approval for an investor. As with `approve-kyc.sh`, the signing
+identity must be a registered verifier.
 
 ```bash
 bash scripts/admin/revoke-kyc.sh <subject_address>

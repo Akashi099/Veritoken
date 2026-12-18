@@ -338,6 +338,9 @@ stellar contract invoke \
   --id "$KYC_ID" -- remove_verifier --caller "G...ADMIN_ADDRESS" --verifier "G...VERIFIER"
 ```
 
+Removing a verifier does not revoke the approvals it already issued. Before
+removing one, read the [Verifier-Key Revocation Runbook](verifier-key-revocation.md).
+
 ### Update compliance rules
 
 ```bash
