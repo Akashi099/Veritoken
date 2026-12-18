@@ -2,6 +2,8 @@
 
 This document is the canonical reference for every public entry point, data structure, and error code in the Veritoken contract suite. Use it alongside the source code in `contracts/` when deploying, integrating, or extending the kit.
 
+The **Errors** tables below summarize the most common codes. For the complete, source-checked list of every code, with the scenario, likely cause, and recommended operator response, see the [Contract Error-Code Catalog](contract-error-catalog.md).
+
 > **Navigation**
 > - [SDK signing requirements](#sdk-signing-requirements)
 > - [KYC Registry](#kyc-registry)
@@ -458,7 +460,7 @@ unpause(env)  // sets rules.paused = false; admin-only
 add_to_blocklist(env, addr: Address)
 remove_from_blocklist(env, addr: Address)
 is_blocklisted(env, addr: Address) → bool
-get_blocklist(env, start: u32, limit: u32) → Vec<Address>
+get_blocklist(env, page: u32, page_size: u32) → Vec<Address>   // page is 0-based
 blocklist_count(env) → u32
 ```
 
@@ -590,7 +592,7 @@ pub struct RecoveryProposal {
 | 2 | `KycNotApproved` | Sender or receiver lacks active KYC |
 | 3 | `TransferBlocked` | Compliance engine returned false |
 | 4 | `InsufficientBalance` | Sender balance too low |
-| 5 | `AllowanceExpired` | SEP-41 allowance is past its expiration ledger |
+| 5 | `AllowanceExpired` | `approve` called with an `expiration_ledger` that is already in the past (spending an expired allowance fails with `InsufficientAllowance`) |
 | 6 | `InsufficientAllowance` | Allowance too small for requested amount |
 | 7 | `AccountFrozen` | Account is individually frozen |
 | 8 | `NegativeAmount` | Transfer amount ≤ 0 |
@@ -627,7 +629,7 @@ Both `transfer` and `transfer_from` funnel into the same internal helper, so the
 
 1. **Amount validation** — a non-positive amount fails with `NegativeAmount`.
 2. **Reentrancy guard** — the guard is acquired; a nested transfer attempt is rejected.
-3. **Delegated authorization (only for `transfer_from`)** — `spender.require_auth()` is called, then the `from → spender` allowance is checked for existence, sufficiency (`InsufficientAllowance`), and expiry (`AllowanceExpired`). Direct `transfer` skips this step and instead authorizes the `from` address via `from.require_auth()`.
+3. **Delegated authorization (only for `transfer_from`)** — `spender.require_auth()` is called, then the `from → spender` allowance is checked for sufficiency (`InsufficientAllowance`); a missing or expired allowance reads as zero, so it fails the same way. Direct `transfer` skips this step and instead authorizes the `from` address via `from.require_auth()`.
 4. **Token-level frozen checks** — `from` and `to` are checked against the per-account freeze flag; either being frozen fails with `AccountFrozen`.
 5. **KYC / compliance gate** — `compliance::check_transfer` is invoked, which calls the compliance engine's `evaluate_transfer`. A KYC-related denial maps to `KycNotApproved`; any other compliance denial maps to `TransferBlocked`. This gate runs for both direct and delegated transfers and cannot be skipped.
 6. **Holder capacity check** — if `to` is a new holder, the engine's holder cap is enforced.
@@ -960,7 +962,7 @@ pub struct ForcedTransferEntry {
 | 1 | `AlreadyInitialized` | Constructor called twice |
 | 2 | `NegativeShares` | Share amount ≤ 0 |
 | 3 | `InsufficientShares` | Sender share balance too low |
-| 4 | `NoShares` | Attempting to claim dividend with zero shares |
+| 4 | `NoShares` | `deposit_dividend` called while total shares is zero |
 | 5 | `KycNotApproved` | Recipient lacks active KYC |
 | 6 | `KycTierTooLow` | Recipient KYC tier below `kyc_tier_required` |
 | 7 | `CompliancePaused` | Global pause is active |
