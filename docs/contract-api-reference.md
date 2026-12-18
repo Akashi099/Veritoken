@@ -717,10 +717,19 @@ Returns a snapshot of all on-chain token metadata in a single call. Used by expl
 ### Lifecycle state machine
 ```
 Created ──issue()──► Issued ──partial_settle()──► PartiallySettled ──settle()──► FullySettled
-                        │                                                              │
-                        └──────────────────settle()────────────────────────────────────┘
-                                                                          (supply → 0) ► Redeemed
+   │                    │                                │                             │
+   │                    └──────────────settle()──────────┼────────────────────────────►│
+   └── partial_settle() / settle() are also accepted ────┘                             │
+       directly from Created (no tokens issued)                                        │
+                                                                                       ▼
+            PartiallySettled or FullySettled ── redeem() / burn() / burn_from() ──► Redeemed
+                                                 (only when total supply reaches 0)
 ```
+
+`partial_settle()` with an amount equal to `face_value_usd` moves straight to
+`FullySettled`. Every transition appends a `JournalEntry`; see the
+[invoice lifecycle validation worksheet](invoice-lifecycle-validation-worksheet.md)
+for the full transition and rejection matrix with test evidence.
 
 ### Terminology: settlement, redemption, and burn
 
@@ -728,15 +737,15 @@ These three operations are distinct and are **not** synonyms. Settlement records
 
 | Term | Method(s) | Caller | State transition | Effect on supply / outstanding amount |
 |---|---|---|---|---|
-| Partial settlement | `partial_settle(invoice_id, settlement_amount)` | Admin | `Issued` → `PartiallySettled` (or stays `PartiallySettled`) | No change to token supply. Increases the recorded `settlement_amount`; the outstanding (unsettled) amount decreases by `settlement_amount`. |
-| Full settlement | `settle(invoice_id)` | Admin | `Issued` or `PartiallySettled` → `FullySettled` | No change to token supply. Records the remaining amount as settled; outstanding amount becomes zero and redemption becomes available. |
-| Redemption | `redeem(invoice_id, from, amount)` | Token holder (`from.require_auth()`) | `FullySettled` → `Redeemed` once total supply reaches zero; otherwise stays `FullySettled` | Burns the redeemed tokens, reducing total supply. When supply reaches zero the invoice moves to `Redeemed`. Requires prior settlement (`NotSettled` otherwise). |
-| Burn (SEP-41) | `burn(invoice_id, from, amount)`, `burn_from(spender, invoice_id, from, amount)` | Token holder (`from`) or approved spender (`spender`) | No lifecycle transition; status is unchanged | Reduces total supply by `amount`. Does not record settlement and does not by itself move the invoice to `Redeemed`. |
+| Partial settlement | `partial_settle(invoice_id, settlement_amount)` | Admin | `Created` or `Issued` → `PartiallySettled`, or → `FullySettled` when `settlement_amount` equals `face_value_usd`. Accepted once: a second call returns `AlreadySettled`. | No change to token supply. Sets the recorded `settlement_amount`; the outstanding (unsettled) amount is `face_value_usd - settlement_amount`. |
+| Full settlement | `settle(invoice_id)` | Admin | `Created`, `Issued`, or `PartiallySettled` → `FullySettled` | No change to token supply. Sets `settlement_amount` to `face_value_usd`; outstanding amount becomes zero and redemption of full balances becomes available. |
+| Redemption | `redeem(invoice_id, from, amount)` | Token holder (`from.require_auth()`) | `PartiallySettled` or `FullySettled` → `Redeemed` once total supply reaches zero; otherwise unchanged | Burns the redeemed tokens, reducing total supply. In `PartiallySettled` each holder is capped at their pro-rata share of `settlement_amount`. Requires prior settlement (`NotSettled` otherwise). |
+| Burn (SEP-41) | `burn(invoice_id, from, amount)`, `burn_from(spender, invoice_id, from, amount)` | Token holder (`from`) or approved spender (`spender`) | `PartiallySettled` or `FullySettled` → `Redeemed` when total supply reaches zero; in `Created` or `Issued` the status is unchanged | Reduces total supply by `amount`. Does not record settlement, does not apply the pro-rata redemption cap, and does not update the redemption-dust accumulator. |
 
 Notes:
-- Settlement methods (`settle`, `partial_settle`) are admin-only and are blocked while the lifecycle pause is active (`LifecyclePaused`).
-- `redeem` is the only path that advances an invoice to `Redeemed`, and only when the resulting supply is zero.
-- `burn` / `burn_from` are the standard SEP-41 supply-reduction methods; they are not a substitute for `redeem` when the goal is to close out a settled invoice.
+- Settlement methods (`settle`, `partial_settle`, `batch_settle`) are admin-only and are blocked while the lifecycle pause is active (`LifecyclePaused`). `redeem` is also blocked by the lifecycle pause; `burn` and `burn_from` are not.
+- `redeem`, `burn`, and `burn_from` all move a settled invoice to `Redeemed` when the resulting supply is zero. Only `redeem` applies the settlement-ratio cap and redemption accounting.
+- `burn` / `burn_from` are the standard SEP-41 supply-reduction methods; they are not a substitute for `redeem` when holders are being paid out against a settlement.
 
 #### Example lifecycle (plain amounts)
 
@@ -748,7 +757,7 @@ Assume an invoice with `face_value_usd = 1000` and 1000 tokens issued (1 token p
 4. `settle(invoice_id)` — invoice is `FullySettled`; supply is still 1000; outstanding amount is 0; redemption is now open.
 5. `redeem(invoice_id, holder, 1000)` — holder's tokens are burned; supply becomes 0; invoice becomes `Redeemed`.
 
-If instead a holder calls `burn(invoice_id, holder, 1000)` at step 5, supply also becomes 0, but the call is a plain SEP-41 burn and does not itself perform the redemption accounting path.
+If instead a holder calls `burn(invoice_id, holder, 1000)` at step 5, supply also becomes 0 and the invoice also moves to `Redeemed`, but the call is a plain SEP-41 burn: it skips the settlement-ratio cap and the redemption-dust accounting that `redeem` performs.
 
 ### Data structures
 
@@ -781,8 +790,9 @@ pub struct InvoiceMeta {
 #### `JournalEntry`
 ```rust
 pub struct JournalEntry {
+    pub event_tag:   String,         // "issued", "partially_settled", "fully_settled", "redeemed", or an admin-supplied tag
     pub from_status: InvoiceStatus,
-    pub to_status:   InvoiceStatus,
+    pub to_status:   InvoiceStatus,  // equals from_status for entries added by append_journal_entry
     pub ledger:      u32,
     pub timestamp:   u64,
 }
@@ -792,20 +802,26 @@ pub struct JournalEntry {
 | Code | Name | When |
 |---|---|---|
 | 1 | `AlreadyInitialized` | `initialize` called after deploy |
-| 2 | `AlreadySettled` | Attempting to re-settle |
-| 3 | `NotSettled` | Redeeming before settlement |
+| 2 | `AlreadySettled` | Action not permitted once settlement is recorded: `settle` or `partial_settle` repeated, `issue`, `update_meta`, or `transfer` / `transfer_from` in `FullySettled` or `Redeemed` |
+| 3 | `NotSettled` | `redeem` in `Created`, `Issued`, or `Redeemed` |
 | 4 | `InsufficientBalance` | Holder balance too low |
-| 5 | `NegativeAmount` | Amount ≤ 0 |
-| 8 | `KycNotApproved` | Recipient lacks active KYC |
-| 9 | `CompliancePaused` | Global pause is active |
+| 5 | `NegativeAmount` | Amount < 0 on `transfer`, `transfer_from`, or `approve` |
+| 6 | `InsufficientAllowance` | `transfer_from` / `burn_from` above the approved allowance |
+| 7 | `AllowanceExpired` | Allowance `expiration_ledger` has passed |
+| 8 | `KycNotApproved` | Recipient lacks active KYC, or the compliance engine denied for a KYC reason |
+| 9 | `CompliancePaused` | Reserved; not currently returned. A compliance-engine pause surfaces as `TransferBlocked` (11) |
+| 10 | `Blocklisted` | Reserved; not currently returned. A blocklist denial surfaces as `TransferBlocked` (11) |
+| 11 | `TransferBlocked` | The compliance engine denied the operation for a non-KYC reason (pause, blocklist, limits) |
 | 12 | `PastDueDate` | Invoice due date already passed |
-| 13 | `InvoiceNotFound` | No invoice with given ID |
+| 13 | `InvoiceNotFound` | No invoice with given ID (`set_webhook`, `append_journal_entry`, `batch_settle` items) |
 | 14 | `InvoiceAlreadyExists` | Duplicate invoice_id on create |
-| 16 | `InvalidLifecycleTransition` | Transition not permitted from current state |
-| 17 | `OverSettlement` | Amount exceeds face value |
-| 18 | `UnderSettlement` | Settlement amount is zero or negative |
+| 15 | `InvalidWebhook` | Non-empty webhook that is not an `https://` URL of 8–256 bytes |
+| 16 | `InvalidLifecycleTransition` | `transfer` / `transfer_from` while the invoice is still `Created` |
+| 17 | `OverSettlement` | Amount exceeds face value, or `redeem` exceeds the holder's pro-rata cap |
+| 18 | `UnderSettlement` | Settlement or redemption amount is zero or negative |
 | 19 | `LifecyclePaused` | Lifecycle pause is active |
-| 20 | `InvalidMetadata` | Malformed ISIN, currency, or other field |
+| 20 | `InvalidMetadata` | Malformed currency, IPFS hash, or other field; invalid `get_invoices_page` page size |
+| 21 | `EmptyEventTag` | `append_journal_entry` called with an empty tag |
 
 ### Methods
 
@@ -822,36 +838,41 @@ update_meta(env, invoice_id: String, new_meta: InvoiceMeta)  // admin-only; only
 #### Lifecycle
 ```
 issue(env, invoice_id: String, to: Address, amount: i128)
-    // admin-only; mints tokens; KYC-gated; capped at face_value_usd
+    // admin-only; mints tokens; KYC-gated; capped at face_value_usd; only in Created/Issued
 settle(env, invoice_id: String)
-    // admin-only; records full settlement; opens redemption
+    // admin-only; Created/Issued/PartiallySettled → FullySettled; opens redemption
 partial_settle(env, invoice_id: String, settlement_amount: i128)
-    // admin-only; records partial payment
+    // admin-only; Created/Issued → PartiallySettled (or FullySettled at face value); once only
+batch_settle(env, settlements: Vec<(String, i128)>) → Vec<BatchSettleResult>
+    // admin-only; runs partial_settle per item (max 10); per-item error codes, no panic
 redeem(env, invoice_id: String, from: Address, amount: i128)
-    // holder; burns tokens proportional to settlement ratio
+    // holder; PartiallySettled/FullySettled; capped at the holder's pro-rata share of settlement
 ```
 
 ---
 
 #### Lifecycle pause
 ```
-pause_lifecycle(env)    // admin-only; blocks settle() and redeem()
+pause_lifecycle(env)    // admin-only; blocks settle(), partial_settle(), batch_settle() items, and redeem()
 unpause_lifecycle(env)  // admin-only
 lifecycle_paused(env) → bool
 ```
-Ordinary transfers in `Issued` state are unaffected by the lifecycle pause.
+Ordinary transfers in `Issued` and `PartiallySettled` states, `issue`, `burn`, and `burn_from` are unaffected by the lifecycle pause.
 
 ---
 
 #### Queries
 ```
-invoice_status(env, invoice_id: String) → InvoiceStatus
+invoice_status(env, invoice_id: String) → InvoiceStatus   // returns Created for an unknown ID
 settlement_amount(env, invoice_id: String) → i128
 get_journal(env, invoice_id: String) → Vec<JournalEntry>
-is_settled(env) → bool          // convenience; checks first invoice
-total_supply(env) → i128
-balance(env, id: Address) → i128
+is_settled(env, invoice_id: String) → bool   // true in PartiallySettled, FullySettled, Redeemed
+total_supply(env, invoice_id: String) → i128
+balance(env, id: Address, invoice_id: String) → i128
 ```
+
+`invoice_status` does not prove that an invoice exists. Confirm existence with
+`get_meta` or `list_invoices` before acting on a status read.
 
 ---
 
@@ -860,9 +881,9 @@ balance(env, id: Address) → i128
 name(env) → String       // "Veritoken Invoice"
 symbol(env) → String     // "VTINV"
 decimals(env) → u32      // 7
-transfer(env, from, to, amount, invoice_id)
-transfer_from(env, spender, from, to, amount, invoice_id)
-approve(env, from, spender, amount, expiration_ledger, invoice_id)
+transfer(env, invoice_id, from, to, amount)
+transfer_from(env, spender, invoice_id, from, to, amount)
+approve(env, from, spender, invoice_id, amount, expiration_ledger)
 burn(env, invoice_id, from, amount)
 burn_from(env, spender, invoice_id, from, amount)
 ```

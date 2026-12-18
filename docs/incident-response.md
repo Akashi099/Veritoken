@@ -133,7 +133,7 @@ stellar contract invoke \
 Repeat for every contract that holds its own admin:
 
 ```bash
-for CONTRACT_ID in "$INVOICE_ID" "$PROPERTY_ID" "$CARBON_ID" "$RWA_ID" "$KYC_ID"; do
+for CONTRACT_ID in "$INVOICE_ID" "$PROPERTY_ID" "$CARBON_ID"; do
   stellar contract invoke \
     --id "$CONTRACT_ID" \
     --source "$ADMIN_KEY" \
@@ -143,6 +143,11 @@ for CONTRACT_ID in "$INVOICE_ID" "$PROPERTY_ID" "$CARBON_ID" "$RWA_ID" "$KYC_ID"
     --new_admin <NEW_ADMIN_ADDRESS>
 done
 ```
+
+The KYC registry and `rwa-token` take extra `propose_admin` arguments:
+`--caller` on both, and `--nonce` (from `admin_nonce`) on `rwa-token`. Use the
+per-contract commands in
+[Role Separation Recommendations](role-separation.md#handover-procedure).
 
 ### Step 2 — Accept from the new key
 
