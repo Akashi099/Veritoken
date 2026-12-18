@@ -153,7 +153,7 @@ export default function StatusPage() {
         eyebrow="Operations"
         icon={<Icon.shield size={22} />}
         title="Deployment Status"
-        description="Live health of all deployed Veritoken contracts. Refreshes every 60 seconds."
+        description="Read-only contract response checks. Refreshes every 60 seconds while this page is open; successful checks do not verify transaction eligibility."
       />
 
       <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1rem" }}>
@@ -178,7 +178,8 @@ export default function StatusPage() {
           fontSize: "0.875rem",
           marginBottom: "1.25rem",
         }}>
-          <strong>Health check error:</strong> {error}
+          <strong>Current status unknown:</strong> {error}
+          {" "}Any report below is from an earlier check. Refresh to retry; this error does not establish a service outage.
         </div>
       )}
 

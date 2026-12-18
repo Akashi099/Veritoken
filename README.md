@@ -53,6 +53,9 @@ Veritoken is a reusable, composable kit of Soroban contracts that any team can f
 
 For every public method, data structure, and error code exposed by these contracts, see the [Contract API Reference](docs/contract-api-reference.md).
 
+For admin confirmations, configuration import outcomes, marketplace risk hints,
+and status maintenance wording, see the [Frontend operations and review guide](docs/frontend-operations.md).
+
 ### Compliance is enforced at the protocol level
 
 Every transfer on every asset token makes two cross-contract calls before any balance changes:
