@@ -5,6 +5,8 @@ import { CONTRACT_IDS, fetchContractEvents } from "../lib/stellar";
 import { useAddressValidation } from "../lib/useAddressValidation";
 import { useAmountValidation } from "../lib/validation";
 import { PageHeader, Card, Field, Icon } from "../components/ui";
+import { TxStatusBanner } from "../components/TxStatusBanner";
+import { useTxStages } from "../lib/useTxStages";
 import { EventFeed } from "../components/EventFeed";
 import LockupStatusCard from "../components/LockupStatusCard";
 import WalletGuard from "../components/WalletGuard";
@@ -167,6 +169,11 @@ export default function CarbonPage() {
     null,
   );
 
+  // ── Transaction stage feedback ────────────────────────────────────────────
+  const mintTx = useTxStages();
+  const transferTx = useTxStages();
+  const retireTx = useTxStages();
+
   const [confirm, setConfirm] = useState<{
     title: string;
     description: string;
@@ -279,7 +286,8 @@ export default function CarbonPage() {
       title: "Transfer Carbon Credits",
       description: `You are about to transfer ${transferAmount} tCO₂e to ${transferTo.slice(0, 8)}…${transferTo.slice(-4)}.`,
       onConfirm: async () => {
-        await contracts.carbon.transfer(address, transferTo, BigInt(transferAmount), signTx);
+        await contracts.carbon.transfer(address, transferTo, BigInt(transferAmount), transferTx.wrapSign(signTx));
+        transferTx.set("idle");
         addToast("Transfer sent successfully.", "success");
         setTransferAmount("");
         setTransferTo("");
@@ -302,13 +310,17 @@ export default function CarbonPage() {
         setLastReceipt(null);
         try {
           const receipt = await contracts.carbon.retire(
-            address, BigInt(retireAmount), retireBeneficiary, retireReason, signTx,
+            address, BigInt(retireAmount), retireBeneficiary, retireReason, retireTx.wrapSign(signTx),
           );
+          retireTx.set("idle");
           setLastReceipt(receipt);
           addToast("Credits retired successfully.", "success");
           setRetireAmount("");
           setRetireBeneficiary("");
           setRetireReason("");
+        } catch (err) {
+          retireTx.setError(err);
+          throw err;
         } finally {
           setRetireLoading(false);
         }
@@ -426,6 +438,7 @@ export default function CarbonPage() {
       {tab === "issue" && (
         <WalletGuard>
           <Card>
+            <TxStatusBanner stage={mintTx.stage} error={mintTx.error} onDismiss={mintTx.reset} />
             <form onSubmit={handleMint}>
               <Field
                 label="Recipient Address"
@@ -440,6 +453,7 @@ export default function CarbonPage() {
                 value={mintAmount}
                 onChange={(e) => setMintAmount(e.target.value)}
                 required
+                hint="Whole number of tonnes CO₂e (tCO₂e). The contract stores no decimal places — 1 token = exactly 1 tonne. Fractional values are not accepted."
                 error={mintAmountValidation.error}
               />
               <button
@@ -464,6 +478,7 @@ export default function CarbonPage() {
             >
               Transfer Credits
             </h3>
+            <TxStatusBanner stage={transferTx.stage} error={transferTx.error} onDismiss={transferTx.reset} />
             <form onSubmit={handleTransfer}>
               <Field
                 label="Recipient Address"
@@ -479,6 +494,7 @@ export default function CarbonPage() {
                 value={transferAmount}
                 onChange={(e) => setTransferAmount(e.target.value)}
                 required
+                hint="Whole number of tonnes CO₂e (tCO₂e). No decimal places — 1 token = 1 tonne."
                 error={transferAmountValidation.error}
               />
               <button
@@ -502,6 +518,7 @@ export default function CarbonPage() {
       {tab === "retire" && (
         <WalletGuard>
           <Card>
+            <TxStatusBanner stage={retireTx.stage} error={retireTx.error} onDismiss={retireTx.reset} />
             <form onSubmit={handleRetire}>
               <Field
                 label="Amount to Retire (tonnes CO₂e)"
@@ -509,6 +526,7 @@ export default function CarbonPage() {
                 value={retireAmount}
                 onChange={(e) => setRetireAmount(e.target.value)}
                 required
+                hint="Whole number of tonnes CO₂e (tCO₂e). Retirement is permanent — tokens are burned and a receipt is written on-chain. 1 token = 1 tonne, no decimals."
                 error={retireAmountValidation.error}
               />
               <Field

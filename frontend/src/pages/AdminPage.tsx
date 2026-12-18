@@ -5,7 +5,7 @@ import { PageHeader, Card, Field, Icon } from "../components/ui";
 import { EventFeed } from "../components/EventFeed";
 import { CopyButton } from "../components/CopyButton";
 import { SkeletonCard, SkeletonForm } from "../components/SkeletonPatterns";
-import { AddressInput } from "../components/AddressInput";
+import { AddressInput, STELLAR_ADDRESS_HELP } from "../components/AddressInput";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ConflictWarningBanner from "../components/ConflictWarningBanner";
@@ -534,22 +534,25 @@ export default function AdminPage() {
         ) : (
           <form onSubmit={saveRules.run}>
             <Field
-              label="Max Transfer Amount (0 = unlimited, in stroops)"
+              label="Max Transfer Amount"
               type="number"
               value={rules.max_transfer_amount}
               onChange={(e) => setRules((r) => ({ ...r, max_transfer_amount: e.target.value }))}
+              hint="Maximum amount per transfer, in stroops (1 XLM = 10 000 000 stroops). Enter 0 to allow unlimited transfers."
             />
             <Field
-              label="Min Holding Period (seconds, 0 = none)"
+              label="Min Holding Period"
               type="number"
               value={rules.min_holding_period}
               onChange={(e) => setRules((r) => ({ ...r, min_holding_period: e.target.value }))}
+              hint="Minimum time, in seconds, that tokens must be held before they can be transferred. Enter 0 to disable. For example, 86 400 = 1 day."
             />
             <Field
-              label="Max Holders (0 = unlimited)"
+              label="Max Holders"
               type="number"
               value={rules.max_holders}
               onChange={(e) => setRules((r) => ({ ...r, max_holders: e.target.value }))}
+              hint="Maximum number of distinct addresses that may hold tokens at the same time. Enter 0 for no limit."
             />
             <label style={styles.checkboxRow}>
               <input
@@ -636,6 +639,7 @@ export default function AdminPage() {
                   onChange={setAddAddress}
                   placeholder="G… (Stellar address)"
                   required
+                  helpText={STELLAR_ADDRESS_HELP}
                 />
                 <button
                   type="submit"

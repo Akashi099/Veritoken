@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useWallet } from "../lib/wallet";
 import { useAddressValidation } from "../lib/useAddressValidation";
 import { PageHeader, Card, Field, Select, Icon } from "../components/ui";
+import { STELLAR_ADDRESS_HELP } from "../components/AddressInput";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../lib/toast";
@@ -250,6 +251,7 @@ export default function ComplianceExceptionPage() {
                 onChange={set("subject")}
                 placeholder="G… (investor or counterparty address)"
                 required
+                hint={STELLAR_ADDRESS_HELP}
                 error={subjectValidation.error && form.subject.length > 0 ? subjectValidation.error : null}
               />
               <Select

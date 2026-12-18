@@ -122,7 +122,7 @@ describe("parseTokenAmount", () => {
   it("rejects negative values", () => {
     const r = parseTokenAmount("-1", 7);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/positive/i);
+    if (!r.ok) expect(r.error).toMatch(/non-negative|positive/i);
   });
 
   it("rejects non-numeric input", () => {

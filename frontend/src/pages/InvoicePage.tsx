@@ -4,6 +4,8 @@ import { contracts } from "../lib/contracts/index";
 import { CONTRACT_IDS, fetchContractEvents } from "../lib/stellar";
 import { useAmountValidation } from "../lib/validation";
 import { PageHeader, Card, Field, Icon, Skeleton } from "../components/ui";
+import { TxStatusBanner } from "../components/TxStatusBanner";
+import { useTxStages } from "../lib/useTxStages";
 import { EventFeed } from "../components/EventFeed";
 import LockupStatusCard from "../components/LockupStatusCard";
 import WalletGuard from "../components/WalletGuard";
@@ -69,6 +71,11 @@ export default function InvoicePage() {
   const [issueTo, setIssueTo] = useState("");
   const [issueLoading, setIssueLoading] = useState(false);
   const [issueAmountSubmitError, setIssueAmountSubmitError] = useState<string | null>(null);
+
+  // ── Transaction stage feedback ────────────────────────────────────────────
+  const issueTx = useTxStages();
+  const redeemTx = useTxStages();
+  const settleTx = useTxStages();
 
   // ── Settle ───────────────────────────────────────────────────────────────
   const [settleLoading, setSettleLoading] = useState(false);
@@ -208,12 +215,11 @@ export default function InvoicePage() {
         address,
         issueTo || address,
         amount,
-        signTx,
+        issueTx.wrapSign(signTx),
       );
+      issueTx.set("confirming");
       addToast("Invoice tokens issued successfully.", "success");
-      // Only clear the form after a confirmed success. Failed or rejected
-      // submissions fall through to the catch block and keep the user's
-      // input so they can fix the wallet/network problem and retry.
+      issueTx.set("idle");
       setIssueAmount("");
       setIssueTo("");
       // Show structured success summary with tx hash and next-action CTA.
@@ -232,6 +238,7 @@ export default function InvoicePage() {
       }
       await loadChainState();
     } catch (err) {
+      issueTx.setError(err);
       addToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setIssueLoading(false);
@@ -245,6 +252,7 @@ export default function InvoicePage() {
     try {
       const result = await contracts.invoice.settle(address, signTx);
       addToast("Invoice settled. Redemption is now open.", "success");
+      settleTx.set("idle");
       setIsSettled(true);
       if (result && typeof result === "object" && "hash" in result) {
         setTxSuccess(
@@ -260,6 +268,7 @@ export default function InvoicePage() {
         );
       }
     } catch (err) {
+      settleTx.setError(err);
       addToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setSettleLoading(false);
@@ -284,7 +293,7 @@ export default function InvoicePage() {
     try {
       const result = await contracts.invoice.redeem(address, amount, signTx);
       addToast("Tokens redeemed successfully.", "success");
-      // Preserve input on failure; reset only after confirmed success.
+      redeemTx.set("idle");
       setRedeemAmount("");
       if (result && typeof result === "object" && "hash" in result) {
         setTxSuccess(
@@ -301,6 +310,7 @@ export default function InvoicePage() {
       }
       await loadChainState();
     } catch (err) {
+      redeemTx.setError(err);
       addToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setRedeemLoading(false);
@@ -503,6 +513,7 @@ export default function InvoicePage() {
             {/* Admin: settle button, visible only when not yet settled */}
             {connected && isSettled === false && (
               <div style={{ marginTop: "1.25rem" }}>
+                <TxStatusBanner stage={settleTx.stage} error={settleTx.error} onDismiss={settleTx.reset} />
                 <button className="btn-block" onClick={handleSettle} disabled={settleLoading} aria-busy={settleLoading}>
                   {settleLoading && <Spinner />}
                   {settleLoading ? "Settling invoice…" : "Settle Invoice"}
@@ -580,6 +591,7 @@ export default function InvoicePage() {
       {tab === "issue" && (
         <WalletGuard>
           <Card>
+            <TxStatusBanner stage={issueTx.stage} error={issueTx.error} onDismiss={issueTx.reset} />
             <form onSubmit={handleIssue}>
               <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
                 <legend>Identity — recipient</legend>
@@ -603,6 +615,7 @@ export default function InvoicePage() {
                   setIssueAmountSubmitError(null);
                 }}
                 required
+                hint="Enter a whole number of stroops — the invoice token's indivisible unit. 1 stroop = 10⁻⁷ of the face-value currency. 1 token represents 1 stroop of face value."
                 error={issueAmountValidation.error ?? issueAmountSubmitError}
               />
               </fieldset>
@@ -625,6 +638,7 @@ export default function InvoicePage() {
       {tab === "redeem" && (
         <WalletGuard>
           <Card>
+            <TxStatusBanner stage={redeemTx.stage} error={redeemTx.error} onDismiss={redeemTx.reset} />
             {isSettled === false && (
               <p style={{ color: "#f59e0b", fontSize: "0.85rem", marginBottom: "1rem", padding: "0.6rem 0.75rem", background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--border)" }}>
                 ⚠ Redemption is only available after the invoice is settled by the admin.
@@ -646,6 +660,7 @@ export default function InvoicePage() {
                   setRedeemAmountSubmitError(null);
                 }}
                 required
+                hint="Whole number of stroops to burn. Each stroop corresponds to one unit of the invoice's face value at the exchange rate set during issuance."
                 error={redeemAmountValidation.error ?? redeemAmountSubmitError}
               />
               <button

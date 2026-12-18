@@ -3,6 +3,7 @@ import { useWallet } from "../lib/wallet";
 import { CONTRACT_IDS, fetchContractEvents } from "../lib/stellar";
 import { useAddressValidation } from "../lib/useAddressValidation";
 import { PageHeader, Card, Field, Select, Icon } from "../components/ui";
+import { STELLAR_ADDRESS_HELP } from "../components/AddressInput";
 import { EventFeed } from "../components/EventFeed";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
@@ -111,7 +112,14 @@ export default function KycPage() {
               value={lookup}
               onChange={(e) => setLookup(e.target.value)}
               aria-invalid={!lookupValidation.isValid && lookup.length > 0 ? "true" : undefined}
-              aria-describedby={lookupValidation.error && lookup.length > 0 ? "kyc-lookup-error" : undefined}
+              aria-describedby={
+                [
+                  "kyc-lookup-help",
+                  lookupValidation.error && lookup.length > 0 ? "kyc-lookup-error" : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               style={{
                 width: "100%",
                 boxSizing: "border-box",
@@ -121,6 +129,13 @@ export default function KycPage() {
                     : undefined,
               }}
             />
+            <div
+              id="kyc-lookup-help"
+              className="muted"
+              style={{ fontSize: "0.78rem", marginTop: "0.25rem" }}
+            >
+              {STELLAR_ADDRESS_HELP}
+            </div>
             {lookupValidation.error && lookup.length > 0 && (
               <div
                 id="kyc-lookup-error"
