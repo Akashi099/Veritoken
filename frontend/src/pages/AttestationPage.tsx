@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useWallet } from "../lib/wallet";
 import { contracts } from "../lib/contracts/index";
 import { PageHeader, Card, Field, Select, Icon } from "../components/ui";
-import { AddressInput } from "../components/AddressInput";
+import { AddressInput, STELLAR_ADDRESS_HELP } from "../components/AddressInput";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../lib/toast";
@@ -132,6 +132,7 @@ export default function AttestationPage() {
               value={queryAddress}
               onChange={setQueryAddress}
               placeholder="G… (Stellar address)"
+              helpText={STELLAR_ADDRESS_HELP}
             />
           </div>
           <button
@@ -170,6 +171,7 @@ export default function AttestationPage() {
               onChange={(v) => setForm((f) => ({ ...f, subject: v }))}
               placeholder="G… (Stellar address)"
               required
+              helpText={STELLAR_ADDRESS_HELP}
             />
             <Select
               label="Attestation Type *"

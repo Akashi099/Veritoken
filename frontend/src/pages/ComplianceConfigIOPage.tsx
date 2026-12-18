@@ -76,13 +76,13 @@ function ConfigPreview({ config }: { config: ComplianceConfigExport }) {
           {config.label} · {config.network} · {new Date(config.exportedAt).toLocaleString()}
         </span>
       </div>
-      <RuleRow label="Max transfer amount" value={r.max_transfer_amount === "0" ? "Unlimited" : r.max_transfer_amount} />
-      <RuleRow label="Min holding period (s)" value={String(r.min_holding_period)} />
-      <RuleRow label="Max holding period (s)" value={String(r.max_holding_period)} />
+      <RuleRow label="Max transfer amount" value={r.max_transfer_amount === "0" ? "Unlimited" : `${r.max_transfer_amount} stroops`} />
+      <RuleRow label="Min holding period" value={r.min_holding_period === "0" ? "None" : `${r.min_holding_period} seconds`} />
+      <RuleRow label="Max holding period" value={r.max_holding_period === "0" ? "Unlimited" : `${r.max_holding_period} seconds`} />
       <RuleRow label="Max holders" value={r.max_holders === 0 ? "Unlimited" : String(r.max_holders)} />
       <RuleRow label="Require same jurisdiction" value={r.require_same_jurisdiction ? "Yes" : "No"} />
       <RuleRow label="Allowlist mode" value={r.allowlist_mode ? "On" : "Off"} />
-      <RuleRow label="Paused" value={r.paused ? "⚠ Yes" : "No"} />
+      <RuleRow label="Transfers paused" value={r.paused ? "⚠ Yes" : "No"} />
 
       {config.tierPolicies.length > 0 && (
         <div style={{ marginTop: "1rem" }}>

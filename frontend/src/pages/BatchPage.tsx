@@ -183,6 +183,7 @@ export default function BatchPage() {
                 onChange={set("amount")}
                 placeholder="1000000"
                 required
+                hint="Whole number of stroops (1 XLM = 10 000 000 stroops). No decimals."
               />
             )}
             {needsKyc && (
@@ -203,6 +204,7 @@ export default function BatchPage() {
                   onChange={set("jurisdiction")}
                   placeholder="US, EU, NG…"
                   required
+                  hint="Two-letter uppercase country code (ISO 3166-1 alpha-2). Examples: US, GB, DE, NG. The contract rejects codes that are not exactly two uppercase letters."
                 />
               </>
             )}

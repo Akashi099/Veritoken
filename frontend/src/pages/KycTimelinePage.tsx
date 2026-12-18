@@ -3,6 +3,7 @@ import { useAddressValidation } from "../lib/useAddressValidation";
 import { PageHeader, Card, Field, Icon } from "../components/ui";
 import { useToast } from "../lib/toast";
 import { formatKycExpiry } from "../lib/dateFormat";
+import { STELLAR_ADDRESS_HELP } from "../components/AddressInput";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -117,6 +118,7 @@ export default function KycTimelinePage({ fetchHistory = unavailableHistoryFetch
               onChange={(e) => { setAddress(e.target.value); setState({ status: "idle" }); }}
               placeholder="G… (Stellar address)"
               required
+              hint={STELLAR_ADDRESS_HELP}
               error={validation.error && address.length > 0 ? validation.error : null}
             />
           </div>

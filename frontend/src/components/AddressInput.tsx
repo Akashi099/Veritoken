@@ -1,6 +1,12 @@
 import { useState, useRef, useEffect } from "react";
 import { useAddressBook } from "../lib/addressBook";
 
+/** Format description for a Stellar public address shown as help text. */
+export const STELLAR_ADDRESS_HELP =
+  "A Stellar public address is 56 characters long and starts with G, " +
+  "followed by 55 letters A–Z or digits 2–7. Example: GAAZI4TCR3TY… " +
+  "Do not enter a secret key (starts with S) or a contract ID (starts with C).";
+
 export function AddressInput({
   label,
   value,
@@ -8,6 +14,8 @@ export function AddressInput({
   placeholder,
   required,
   onAddToBook,
+  helpText,
+  error,
 }: {
   label: string;
   value: string;
@@ -15,6 +23,10 @@ export function AddressInput({
   placeholder?: string;
   required?: boolean;
   onAddToBook?: (address: string) => void;
+  /** Optional help text shown below the input (e.g. format explanation). */
+  helpText?: string;
+  /** Optional validation error message shown below the input. */
+  error?: string | null;
 }) {
   const { search } = useAddressBook();
   const [suggestions, setSuggestions] = useState<Array<{ address: string; label: string }>>([]);
@@ -43,6 +55,9 @@ export function AddressInput({
   }, []);
 
   const inputId = `address-input-${label.replace(/\s+/g, "-").toLowerCase()}`;
+  const helpId = helpText ? `${inputId}-help` : undefined;
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined;
 
   return (
     <div style={{ position: "relative" }}>
@@ -60,7 +75,28 @@ export function AddressInput({
           aria-autocomplete="list"
           aria-controls={showSuggestions ? `${inputId}-suggestions` : undefined}
           aria-expanded={showSuggestions}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={describedBy}
+          style={error ? { borderColor: "#ef4444" } : undefined}
         />
+        {helpText && (
+          <div
+            id={helpId}
+            className="muted"
+            style={{ fontSize: "0.78rem", marginTop: "0.25rem" }}
+          >
+            {helpText}
+          </div>
+        )}
+        {error && (
+          <div
+            id={errorId}
+            role="alert"
+            style={{ color: "#ef4444", fontSize: "0.8rem", marginTop: "0.25rem" }}
+          >
+            {error}
+          </div>
+        )}
       </div>
 
       {showSuggestions && suggestions.length > 0 && (

@@ -4,6 +4,8 @@ import { contracts } from "../lib/contracts/index";
 import { CONTRACT_IDS, fetchContractEvents } from "../lib/stellar";
 import { useAmountValidation } from "../lib/validation";
 import { PageHeader, Card, Field, Icon, Skeleton } from "../components/ui";
+import { TxStatusBanner } from "../components/TxStatusBanner";
+import { useTxStages } from "../lib/useTxStages";
 import { EventFeed } from "../components/EventFeed";
 import LockupStatusCard from "../components/LockupStatusCard";
 import WalletGuard from "../components/WalletGuard";
@@ -93,6 +95,10 @@ export default function PropertyPage() {
     description: string;
     onConfirm: () => void;
   } | null>(null);
+
+  // ── Transaction stage feedback ────────────────────────────────────────────
+  const mintTx = useTxStages();
+  const dividendTx = useTxStages();
 
   // ── Events ───────────────────────────────────────────────────────────────
   const [events, setEvents] = useState<ContractEvent[]>([]);
@@ -202,18 +208,22 @@ export default function PropertyPage() {
       return;
     }
     setMintLoading(true);
+    mintTx.set("signing");
     try {
       await contracts.property.mint(
         address,
         mintTo || address,
         BigInt(mintShares),
-        signTx,
+        mintTx.wrapSign(signTx),
       );
+      mintTx.set("confirming");
       addToast("Shares minted successfully.", "success");
+      mintTx.set("idle");
       setMintShares("");
       setMintTo("");
       await loadMeta();
     } catch (err) {
+      mintTx.setError(err);
       addToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setMintLoading(false);
@@ -228,19 +238,22 @@ export default function PropertyPage() {
       return;
     }
     setDepositLoading(true);
+    dividendTx.set("signing");
     try {
       await contracts.property.depositDividend(
         address,
         BigInt(depositAmount),
-        signTx,
+        dividendTx.wrapSign(signTx),
         depositType,
       );
+      dividendTx.set("confirming");
       addToast("Dividend deposited successfully.", "success");
+      dividendTx.set("idle");
       setDepositAmount("");
       await loadPendingDividend();
-      // Refresh history if it was already loaded
       if (dividendHistory !== null) loadDividendHistory();
     } catch (err) {
+      dividendTx.setError(err);
       addToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setDepositLoading(false);
@@ -417,6 +430,7 @@ export default function PropertyPage() {
       {tab === "mint" && (
         <WalletGuard>
           <Card>
+            <TxStatusBanner stage={mintTx.stage} error={mintTx.error} onDismiss={mintTx.reset} />
             <form onSubmit={handleMint}>
               <Field
                 label="Recipient Address"
@@ -455,6 +469,7 @@ export default function PropertyPage() {
               Deposit a dividend amount in stroops. It will be distributed
               pro-rata to all current shareholders based on their share balance.
             </p>
+            <TxStatusBanner stage={dividendTx.stage} error={dividendTx.error} onDismiss={dividendTx.reset} />
             <form onSubmit={handleDepositDividend}>
               <Field
                 label="Dividend Amount (stroops)"
@@ -462,6 +477,7 @@ export default function PropertyPage() {
                 value={depositAmount}
                 onChange={(e) => setDepositAmount(e.target.value)}
                 required
+                hint="Whole number of stroops (1 XLM = 10 000 000 stroops). The amount is split across all shareholders in proportion to their share balance at the time of this deposit."
                 error={depositValidation.error}
               />
               <div style={{ marginBottom: "0.75rem" }}>

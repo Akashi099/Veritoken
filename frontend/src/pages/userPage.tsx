@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useWallet } from "../lib/wallet";
 import { CONTRACT_IDS, fetchContractEvents } from "../lib/stellar";
 import { PageHeader, Card, Field, Icon, Skeleton } from "../components/ui";
-import { AddressInput } from "../components/AddressInput";
+import { AddressInput, STELLAR_ADDRESS_HELP } from "../components/AddressInput";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../lib/toast";
@@ -315,6 +315,7 @@ export default function AdminPage() {
                   onChange={setAddAddress}
                   placeholder="G… (Stellar address)"
                   required
+                  helpText={STELLAR_ADDRESS_HELP}
                 />
                 <button
                   type="submit"
