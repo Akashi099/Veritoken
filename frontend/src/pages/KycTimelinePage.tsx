@@ -108,6 +108,14 @@ export default function KycTimelinePage({ fetchHistory = unavailableHistoryFetch
         description="Inspect the full lifecycle of KYC transitions for any investor address — approvals, tier upgrades, revocations, and expiries in chronological order."
       />
 
+      <Card title="How to read expiry">
+        <p>Active: an Approved record with no expiry (0), or an expiry later than the current ledger timestamp.</p>
+        <p>Nearing expiry: still active, but within your team's renewal window. This is a reminder, not a separate contract status.</p>
+        <p>Expired: a nonzero expiry at or before the current ledger timestamp. An approval event does not guarantee the record is still active.</p>
+        <p>Revoked: no longer approved, even if its expiry is in the future. Rejected records are also not approved.</p>
+        <p className="muted">Expiry happens as time passes; it does not add a lifecycle transition. History entries are snapshots. Check the current registry record and is_approved before relying on approval; displayed dates use your browser locale.</p>
+      </Card>
+
       <Card title="Look Up Address">
         <form onSubmit={handleLookup} style={{ display: "flex", gap: "0.75rem" }}>
           <div style={{ flex: 1 }}>
@@ -152,7 +160,7 @@ export default function KycTimelinePage({ fetchHistory = unavailableHistoryFetch
       {history !== null && (
         <>
           {/* Current status summary */}
-          <Card title="Current Status" style={{ marginTop: "1.25rem" }}>
+          <Card title="Latest recorded transition" style={{ marginTop: "1.25rem" }}>
             {history.length === 0 ? (
               <p className="muted" style={{ fontSize: "0.875rem" }}>No KYC record found for this address.</p>
             ) : latest ? (

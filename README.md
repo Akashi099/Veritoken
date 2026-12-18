@@ -200,6 +200,8 @@ See [docs/frontend-environment.md](docs/frontend-environment.md) for what each `
 
 For the carbon-credit unit convention, supply lifecycle, retirement behavior, and receipt lookup API, see [docs/carbon-credit-token.md](docs/carbon-credit-token.md). One on-chain token unit represents one metric tonne of CO2e, with `decimals() == 0`.
 
+For KYC expiry explanations, approval-default assumptions, and carbon confirmation review steps, see [KYC and carbon form review](docs/kyc-carbon-form-review.md).
+
 ### Invoice lifecycle
 
 The `invoice-token` contract tracks an invoice through a small set of on-chain states. Settlement is a payment record on the invoice, not a token transfer — moving tokens between holders does not change the invoice state.
