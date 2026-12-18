@@ -2402,3 +2402,339 @@ fn test_empty_governance_descriptions_preserve_state() {
     assert_eq!(ce.policy_version_count(), history.len() + 2);
     assert_eq!(ce.get_current_policy_version().description, description);
 }
+
+// ── Transfer-denial troubleshooting matrix ────────────────────────────────────
+//
+// These tests pin the deny reason and precedence behind every row of
+// docs/transfer-denial-troubleshooting.md. If an assertion here has to change,
+// update the matrix in the same pull request.
+
+struct MatrixFixture {
+    env: Env,
+    ce: ComplianceEngineClient<'static>,
+    kyc: KycRegistryClient<'static>,
+    verifier: Address,
+    from: Address,
+    to: Address,
+}
+
+/// Sender and receiver both hold a permanent tier-0 `US` approval and the
+/// engine runs its default (all rules disabled) rule set.
+fn matrix_fixture() -> MatrixFixture {
+    let (env, ce, kyc, verifier, _) = setup_with_kyc();
+    let from = Address::generate(&env);
+    let to = Address::generate(&env);
+    for addr in [&from, &to] {
+        kyc.approve(&verifier, addr, &0, &0, &String::from_str(&env, "US"));
+    }
+    MatrixFixture {
+        env,
+        ce,
+        kyc,
+        verifier,
+        from,
+        to,
+    }
+}
+
+fn matrix_rules(min_holding_period: u64, max_holding_period: u64) -> ComplianceRules {
+    ComplianceRules {
+        max_transfer_amount: 0,
+        min_holding_period,
+        max_holders: 0,
+        require_same_jurisdiction: false,
+        paused: false,
+        allowlist_mode: false,
+        max_holding_period,
+    }
+}
+
+#[test]
+fn test_denial_matrix_baseline_allows() {
+    use crate::TransferDecision;
+    let f = matrix_fixture();
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+}
+
+#[test]
+fn test_denial_matrix_pause() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    f.ce.pause();
+    assert!(f.ce.get_rules().paused);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::CompliancePaused)
+    );
+    f.ce.unpause();
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+}
+
+#[test]
+fn test_denial_matrix_blocklist() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    f.ce.add_to_blocklist(&f.from);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::FromBlocklisted)
+    );
+    f.ce.remove_from_blocklist(&f.from);
+    f.ce.add_to_blocklist(&f.to);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::ToBlocklisted)
+    );
+    f.ce.remove_from_blocklist(&f.to);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+}
+
+#[test]
+fn test_denial_matrix_sender_kyc_states() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    let us = String::from_str(&f.env, "US");
+
+    // Missing: the sender never received a record.
+    let unknown = Address::generate(&f.env);
+    assert_eq!(
+        f.ce.evaluate_transfer(&unknown, &f.to, &1),
+        TransferDecision::Deny(DenyReason::FromKycMissing)
+    );
+
+    // Expired: expiry is reached once ledger time is >= expiry.
+    f.env.ledger().set_timestamp(1_000);
+    f.kyc.approve(&f.verifier, &f.from, &0, &1_010, &us);
+    f.env.ledger().set_timestamp(1_010);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::FromKycExpired)
+    );
+
+    f.kyc.revoke(&f.verifier, &f.from);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::FromKycRevoked)
+    );
+
+    f.kyc.reject(&f.verifier, &f.from);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::FromKycRejected)
+    );
+
+    // Re-approval by a registered verifier clears the denial.
+    f.kyc.approve(&f.verifier, &f.from, &0, &0, &us);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+}
+
+#[test]
+fn test_denial_matrix_receiver_kyc_states() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    let us = String::from_str(&f.env, "US");
+
+    let unknown = Address::generate(&f.env);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &unknown, &1),
+        TransferDecision::Deny(DenyReason::ToKycMissing)
+    );
+
+    f.env.ledger().set_timestamp(1_000);
+    f.kyc.approve(&f.verifier, &f.to, &0, &1_010, &us);
+    f.env.ledger().set_timestamp(1_010);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::ToKycExpired)
+    );
+
+    f.kyc.revoke(&f.verifier, &f.to);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::ToKycRevoked)
+    );
+
+    f.kyc.reject(&f.verifier, &f.to);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::ToKycRejected)
+    );
+
+    f.kyc.approve(&f.verifier, &f.to, &0, &0, &us);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+}
+
+#[test]
+fn test_denial_matrix_sender_holding_period() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    f.ce.set_rules(&matrix_rules(100, 0));
+
+    // The minimum holding period only applies to registered holders.
+    assert!(!f.ce.lockup_status(&f.from).is_holder);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+
+    f.env.ledger().set_timestamp(1_000);
+    f.ce.register_holder(&f.from);
+    f.env.ledger().set_timestamp(1_099);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::HoldingPeriodNotMet)
+    );
+    let status = f.ce.lockup_status(&f.from);
+    assert!(status.locked);
+    assert_eq!(status.min_release_at, 1_100);
+    assert_eq!(status.seconds_until_unlock, 1);
+
+    f.env.ledger().set_timestamp(1_100);
+    assert!(!f.ce.lockup_status(&f.from).locked);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+}
+
+#[test]
+fn test_denial_matrix_recipient_holding_period() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    f.ce.set_rules(&matrix_rules(0, 100));
+
+    f.env.ledger().set_timestamp(1_000);
+    f.ce.register_holder(&f.to);
+    assert_eq!(f.ce.lockup_status(&f.to).max_release_at, 1_100);
+
+    f.env.ledger().set_timestamp(1_099);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Allow
+    );
+    f.env.ledger().set_timestamp(1_100);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::RecipientHoldingPeriodExceeded)
+    );
+}
+
+#[test]
+fn test_denial_matrix_precedence() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    let us = String::from_str(&f.env, "US");
+    let decide = || f.ce.evaluate_transfer(&f.from, &f.to, &1);
+
+    // Pause is checked before the blocklist and KYC.
+    f.ce.add_to_blocklist(&f.from);
+    f.kyc.revoke(&f.verifier, &f.from);
+    f.ce.pause();
+    assert_eq!(
+        decide(),
+        TransferDecision::Deny(DenyReason::CompliancePaused)
+    );
+    f.ce.unpause();
+
+    // Sender blocklist is checked before receiver blocklist.
+    f.ce.add_to_blocklist(&f.to);
+    assert_eq!(
+        decide(),
+        TransferDecision::Deny(DenyReason::FromBlocklisted)
+    );
+
+    // Blocklist is checked before KYC.
+    f.ce.remove_from_blocklist(&f.from);
+    assert_eq!(decide(), TransferDecision::Deny(DenyReason::ToBlocklisted));
+    f.ce.remove_from_blocklist(&f.to);
+    assert_eq!(decide(), TransferDecision::Deny(DenyReason::FromKycRevoked));
+
+    // Sender KYC is checked before receiver KYC.
+    f.kyc.revoke(&f.verifier, &f.to);
+    assert_eq!(decide(), TransferDecision::Deny(DenyReason::FromKycRevoked));
+    f.kyc.approve(&f.verifier, &f.from, &0, &0, &us);
+    assert_eq!(decide(), TransferDecision::Deny(DenyReason::ToKycRevoked));
+
+    // KYC is checked before the holding period.
+    f.ce.set_rules(&matrix_rules(100, 0));
+    f.env.ledger().set_timestamp(1_000);
+    f.ce.register_holder(&f.from);
+    f.env.ledger().set_timestamp(1_001);
+    assert_eq!(decide(), TransferDecision::Deny(DenyReason::ToKycRevoked));
+    f.kyc.approve(&f.verifier, &f.to, &0, &0, &us);
+    assert_eq!(
+        decide(),
+        TransferDecision::Deny(DenyReason::HoldingPeriodNotMet)
+    );
+
+    // The holding period is checked before tier policy.
+    f.ce.set_tier_policy(
+        &0,
+        &0,
+        &TierPolicy {
+            blocked: true,
+            max_transfer_amount: 0,
+            min_from_tier: 0,
+            min_to_tier: 0,
+        },
+    );
+    assert_eq!(
+        decide(),
+        TransferDecision::Deny(DenyReason::HoldingPeriodNotMet)
+    );
+    f.env.ledger().set_timestamp(1_100);
+    assert_eq!(
+        decide(),
+        TransferDecision::Deny(DenyReason::TierPolicyBlocked)
+    );
+}
+
+#[test]
+fn test_denial_matrix_can_transfer_skips_kyc() {
+    let f = matrix_fixture();
+    f.kyc.revoke(&f.verifier, &f.from);
+    // `can_transfer` (used for mint checks) does not consult KYC, so a revoked
+    // sender only fails through `evaluate_transfer`.
+    assert!(f.ce.can_transfer(&f.from, &f.to, &1));
+    f.ce.pause();
+    assert!(!f.ce.can_transfer(&f.from, &f.to, &1));
+}
+
+#[test]
+fn test_denial_matrix_register_holder_restarts_holding_clock() {
+    use crate::{DenyReason, TransferDecision};
+    let f = matrix_fixture();
+    f.ce.set_rules(&matrix_rules(100, 0));
+
+    f.env.ledger().set_timestamp(1_000);
+    f.ce.register_holder(&f.from);
+    // A later registration of an existing holder overwrites `holder_since`.
+    f.env.ledger().set_timestamp(1_090);
+    f.ce.register_holder(&f.from);
+    assert_eq!(f.ce.holder_count(), 1);
+
+    let status = f.ce.lockup_status(&f.from);
+    assert_eq!(status.holder_since, 1_090);
+    assert_eq!(status.min_release_at, 1_190);
+
+    f.env.ledger().set_timestamp(1_100);
+    assert_eq!(
+        f.ce.evaluate_transfer(&f.from, &f.to, &1),
+        TransferDecision::Deny(DenyReason::HoldingPeriodNotMet)
+    );
+}

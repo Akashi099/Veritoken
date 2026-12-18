@@ -383,7 +383,7 @@ export default function PropertyPage() {
                 </span>
               )}
               <p className="muted" style={{ fontSize: "0.78rem", marginTop: "0.2rem" }}>
-                Unclaimed dividend accrued for your share balance.
+                Available to claim: your accrued, unclaimed amount across all distribution types (stroops).
               </p>
             </div>
             <button
@@ -398,6 +398,12 @@ export default function PropertyPage() {
               {claimLoading ? "Claiming…" : "Claim Dividend"}
             </button>
           </div>
+          <p className="muted" style={{ fontSize: "0.78rem", marginTop: "0.75rem" }}>
+            Distributed means recorded in a dividend deposit; it does not mean every holder has claimed.
+            Claimed amounts have been recorded by successful claims and are excluded from your available amount.
+            Outstanding means accrued amounts still unclaimed. Your available amount is your portion, not the property-wide total.
+            Deposit history lists deposits, not claim receipts or the remaining pool.
+          </p>
         </Card>
       )}
 

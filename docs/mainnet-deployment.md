@@ -233,6 +233,7 @@ stellar contract invoke \
   --network "$NETWORK" \
   --id "$KYC_ID" \
   -- add_verifier \
+  --caller "G...ADMIN_ADDRESS" \
   --verifier "G...VERIFIER_ADDRESS"
 ```
 
@@ -245,13 +246,13 @@ stellar contract invoke \
   --id "$KYC_ID" \
   -- approve \
   --verifier "G...VERIFIER_ADDRESS" \
-  --addr "G...HOLDER_ADDRESS" \
+  --subject "G...HOLDER_ADDRESS" \
   --tier 1 \
   --expiry 0 \
   --jurisdiction "US"
 ```
 
-KYC tiers: `1` = Basic, `2` = Accredited, `3` = Institutional. Set `expiry` to a Unix timestamp to expire the approval, or `0` for no expiry.
+KYC tiers: `0` = Basic, `1` = Accredited, `2` = Institutional. Only these three values are valid; `approve` does not reject other numbers, but a record stored above `2` cannot be revoked with `revoke` (see [Jurisdiction and Tier Guidance](kyc-jurisdiction-tier-guidance.md)). Set `expiry` to a future Unix timestamp to expire the approval, or `0` for no expiry.
 
 **Revoke a holder:**
 
@@ -262,7 +263,7 @@ stellar contract invoke \
   --id "$KYC_ID" \
   -- revoke \
   --verifier "G...VERIFIER_ADDRESS" \
-  --addr "G...HOLDER_ADDRESS"
+  --subject "G...HOLDER_ADDRESS"
 ```
 
 ---
@@ -326,7 +327,7 @@ Record all contract IDs in a secure internal document and update your frontend `
 ```bash
 stellar contract invoke \
   --source-account "$IDENTITY" --network mainnet \
-  --id "$KYC_ID" -- add_verifier --verifier "G...NEW_VERIFIER"
+  --id "$KYC_ID" -- add_verifier --caller "G...ADMIN_ADDRESS" --verifier "G...NEW_VERIFIER"
 ```
 
 ### Remove a KYC verifier
@@ -334,8 +335,11 @@ stellar contract invoke \
 ```bash
 stellar contract invoke \
   --source-account "$IDENTITY" --network mainnet \
-  --id "$KYC_ID" -- remove_verifier --verifier "G...VERIFIER"
+  --id "$KYC_ID" -- remove_verifier --caller "G...ADMIN_ADDRESS" --verifier "G...VERIFIER"
 ```
+
+Removing a verifier does not revoke the approvals it already issued. Before
+removing one, read the [Verifier-Key Revocation Runbook](verifier-key-revocation.md).
 
 ### Update compliance rules
 

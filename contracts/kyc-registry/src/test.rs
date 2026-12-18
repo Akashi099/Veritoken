@@ -3302,3 +3302,149 @@ fn test_renew_finite_expiry_approval_with_zero_clears_expiry() {
         assert_eq!(client.get_kyc_state(&subject), KycState::Approved);
     }
 }
+
+// ── Verifier-key revocation runbook ───────────────────────────────────────────
+//
+// These tests pin the registry behaviour that docs/verifier-key-revocation.md
+// relies on. If an assertion here has to change, update the runbook in the
+// same pull request.
+
+#[test]
+fn test_remove_verifier_leaves_existing_approvals_active() {
+    use crate::KycState;
+    let (env, client, admin) = setup();
+    let verifier = Address::generate(&env);
+    let subject = Address::generate(&env);
+    client.add_verifier(&admin, &verifier);
+    client.approve(&verifier, &subject, &1, &0, &js(&env, "US"));
+
+    client.remove_verifier(&admin, &verifier);
+
+    assert!(client.is_approved(&subject));
+    assert_eq!(client.get_kyc_state(&subject), KycState::Approved);
+    assert_eq!(client.get_record(&subject).verifier, verifier);
+    assert_eq!(
+        client.get_subjects_by_verifier(&verifier, &0, &50).len(),
+        1,
+        "the verifier-to-subjects index survives removal"
+    );
+}
+
+#[test]
+fn test_revoke_all_by_verifier_works_after_verifier_removed() {
+    use crate::KycState;
+    let (env, client, admin) = setup();
+    let verifier = Address::generate(&env);
+    let subject = Address::generate(&env);
+    client.add_verifier(&admin, &verifier);
+    client.approve(&verifier, &subject, &1, &0, &js(&env, "US"));
+    client.remove_verifier(&admin, &verifier);
+
+    client.revoke_all_by_verifier(&admin, &verifier);
+
+    assert!(!client.is_approved(&subject));
+    assert_eq!(client.get_kyc_state(&subject), KycState::Revoked);
+}
+
+#[test]
+fn test_revoke_all_by_verifier_never_reaches_subjects_past_cap() {
+    let (env, client, admin) = setup();
+    let verifier = Address::generate(&env);
+    let trusted = Address::generate(&env);
+    client.add_verifier(&admin, &verifier);
+    client.add_verifier(&admin, &trusted);
+
+    let mut subjects = Vec::new(&env);
+    for _ in 0..51 {
+        let subject = Address::generate(&env);
+        client.approve(&verifier, &subject, &0, &0, &js(&env, "US"));
+        subjects.push_back(subject);
+    }
+
+    // Repeating the call does not advance past the first 50 index entries.
+    client.revoke_all_by_verifier(&admin, &verifier);
+    client.revoke_all_by_verifier(&admin, &verifier);
+
+    for i in 0..50 {
+        assert!(!client.is_approved(&subjects.get(i).unwrap()));
+    }
+    let last = subjects.get(50).unwrap();
+    assert!(
+        client.is_approved(&last),
+        "subject 51 is beyond the revoke_all_by_verifier window"
+    );
+
+    // The runbook's sweep: page the index from offset 50 and revoke the
+    // remainder with a trusted verifier.
+    let remainder = client.get_subjects_by_verifier(&verifier, &50, &50);
+    assert_eq!(remainder.len(), 1);
+    assert_eq!(remainder.get(0).unwrap(), last);
+    client.revoke_batch(&trusted, &remainder);
+    assert!(!client.is_approved(&last));
+    assert_eq!(
+        client.get_record(&last).verifier,
+        verifier,
+        "revoke_batch keeps the original approving verifier on the record"
+    );
+}
+
+#[test]
+fn test_revoke_all_by_verifier_revokes_subject_reapproved_by_other_verifier() {
+    let (env, client, admin) = setup();
+    let old_verifier = Address::generate(&env);
+    let new_verifier = Address::generate(&env);
+    let subject = Address::generate(&env);
+    client.add_verifier(&admin, &old_verifier);
+    client.add_verifier(&admin, &new_verifier);
+
+    client.approve(&old_verifier, &subject, &1, &0, &js(&env, "US"));
+    client.approve(&new_verifier, &subject, &1, &0, &js(&env, "US"));
+    assert_eq!(client.get_record(&subject).verifier, new_verifier);
+
+    // The old verifier's index is never pruned, so a bulk revoke of the old
+    // verifier also revokes the subject that the new verifier re-approved.
+    client.revoke_all_by_verifier(&admin, &old_verifier);
+    assert!(!client.is_approved(&subject));
+
+    let count = client.get_lifecycle_count(&subject);
+    let last = client
+        .get_lifecycle_history(&subject, &(count - 1), &1)
+        .get(0)
+        .unwrap();
+    assert_eq!(last.kind, KycTransitionKind::Revoke);
+    assert_eq!(last.verifier, old_verifier);
+}
+
+#[test]
+fn test_revoke_rejects_tier_above_two_but_revoke_batch_succeeds() {
+    let (env, client, admin) = setup();
+    let verifier = Address::generate(&env);
+    let subject = Address::generate(&env);
+    client.add_verifier(&admin, &verifier);
+    // `approve` does not bound the tier, so a tier-3 record can exist.
+    client.approve(&verifier, &subject, &3, &0, &js(&env, "US"));
+
+    let res = client.try_revoke(&verifier, &subject);
+    assert_eq!(res, Err(Ok(Error::from(KycError::InvalidRevokeTier))));
+    assert!(client.is_approved(&subject));
+
+    let mut batch = Vec::new(&env);
+    batch.push_back(subject.clone());
+    client.revoke_batch(&verifier, &batch);
+    assert!(!client.is_approved(&subject));
+}
+
+#[test]
+fn test_admin_cannot_revoke_batch_without_verifier_role() {
+    let (env, client, admin) = setup();
+    let verifier = Address::generate(&env);
+    let subject = Address::generate(&env);
+    client.add_verifier(&admin, &verifier);
+    client.approve(&verifier, &subject, &0, &0, &js(&env, "US"));
+
+    let mut batch = Vec::new(&env);
+    batch.push_back(subject.clone());
+    let res = client.try_revoke_batch(&admin, &batch);
+    assert_eq!(res, Err(Ok(Error::from(KycError::NotVerifier))));
+    assert!(client.is_approved(&subject));
+}

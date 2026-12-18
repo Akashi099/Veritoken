@@ -455,7 +455,7 @@ impl InvoiceToken {
         // Reject empty event tags before touching any state.  An entry with
         // no tag cannot be identified during audit log inspection and reduces
         // confidence in the lifecycle record.
-        if event_tag.len() == 0 {
+        if event_tag.is_empty() {
             panic_with_error!(env, InvoiceError::EmptyEventTag);
         }
         // Verify the invoice exists before writing.

@@ -53,7 +53,7 @@ const HELP_ITEMS = [
   },
   {
     heading: "What does 'Ready' mean?",
-    body: "A Ready asset has a configured contract, tokens in circulation, active compliance rules, and is not paused. Buyers and sellers with valid KYC can transfer tokens right now.",
+    body: "Ready is a limited snapshot indicator, not transaction approval. It does not verify a participant's current KYC, blocklist status, jurisdiction eligibility, all transfer rules, legal permissions, or available liquidity. Individual transfers can still fail.",
   },
   {
     heading: "What does 'Partial' mean?",
@@ -61,7 +61,7 @@ const HELP_ITEMS = [
   },
   {
     heading: "How do I list an asset?",
-    body: "Deploy the contract (Deploy page), mint initial supply (asset page), configure compliance rules (Admin page), and ensure KYC is available for participants (KYC page). Once all signals show Ready, the asset can be offered on secondary markets.",
+    body: "Deploy the contract, mint initial supply, configure compliance rules, and review participant KYC. Before any external listing, independently verify jurisdiction requirements, transfer eligibility, and market liquidity. A Ready badge alone does not establish listing eligibility.",
   },
 ];
 
@@ -179,6 +179,14 @@ function ListingCard({ listing }: { listing: AssetListing }) {
       </div>
 
       {/* Readiness reasons */}
+      <div className="muted" style={{ fontSize: "0.78rem", lineHeight: 1.6 }}>
+        <strong>Transaction context</strong>
+        <p>Jurisdiction: asset jurisdiction is not provided by this listing. Verify issuer documents and participant eligibility.</p>
+        <p>KYC: participant approval and expiry are not checked here. Verify both parties before transferring.</p>
+        <p>Compliance: the pause badge is a snapshot signal. Its absence does not prove eligibility; blocklists, limits, holding periods, and other rules may still prevent a transfer.</p>
+        <p>Liquidity: no order book, price, or buyer availability is measured. Supply and holder counts do not guarantee a sale.</p>
+        <p>Information only; not legal or investment advice. Refresh before reviewing a transaction.</p>
+      </div>
       {listing.readinessReasons.length > 0 && (
         <div>
           <button
@@ -500,7 +508,7 @@ export default function MarketplacePage() {
           { step: "2", label: "Configure compliance rules", desc: "Set transfer limits, holding periods, and tier policies in the Admin page.", href: "/admin" },
           { step: "3", label: "Register KYC holders", desc: "Approve at least one issuer/admin and your initial investor set via the KYC page.", href: "/kyc" },
           { step: "4", label: "Mint initial supply", desc: "Issue tokens to the designated holder(s) on the asset-specific page.", href: "/" },
-          { step: "5", label: "Verify readiness", desc: "Return here and confirm all assets show the Ready badge before listing externally.", href: "/marketplace" },
+          { step: "5", label: "Verify readiness", desc: "Review snapshot signals here, then independently verify participant eligibility, jurisdiction requirements, and liquidity before listing externally.", href: "/marketplace" },
         ].map((item) => (
           <div key={item.step} style={{ display: "flex", gap: "0.85rem", padding: "0.75rem 0", borderBottom: "1px solid var(--border)" }}>
             <span className="badge badge-accent" style={{ flexShrink: 0, alignSelf: "flex-start", marginTop: "0.1rem" }}>{item.step}</span>

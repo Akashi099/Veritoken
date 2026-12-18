@@ -2,6 +2,8 @@
 
 This document is the canonical reference for every public entry point, data structure, and error code in the Veritoken contract suite. Use it alongside the source code in `contracts/` when deploying, integrating, or extending the kit.
 
+The **Errors** tables below summarize the most common codes. For the complete, source-checked list of every code, with the scenario, likely cause, and recommended operator response, see the [Contract Error-Code Catalog](contract-error-catalog.md).
+
 > **Navigation**
 > - [SDK signing requirements](#sdk-signing-requirements)
 > - [KYC Registry](#kyc-registry)
@@ -181,6 +183,8 @@ below.
 **Crate:** `contracts/kyc-registry`  
 **Purpose:** On-chain registry of investor KYC approvals. Every token transfer calls `is_approved` on both parties before any balance changes.
 
+**Operator guides:** [Approval lifecycle](kyc-approval-lifecycle.md) (states, transitions, roles) · [Jurisdiction and tier guidance](kyc-jurisdiction-tier-guidance.md) · [Expiry-reminder checklist](kyc-expiry-reminder-checklist.md) · [Verifier roster review](kyc-verifier-roster-review.md)
+
 ### Roles and authorization
 
 Admin membership and verifier membership are independent. An admin must also be added as a verifier to make ordinary subject-level decisions. A verifier cannot manage admin or verifier membership unless separately granted the admin role.
@@ -200,7 +204,7 @@ Admin membership and verifier membership are independent. An admin must also be 
 ```rust
 pub struct KycRecord {
     pub status:       KycStatus,  // Pending | Approved | Rejected | Revoked
-    pub verifier:     Address,    // verifier who last acted on this record
+    pub verifier:     Address,    // verifier of the most recent approve (unchanged by reject/revoke/update_tier)
     pub tier:         u32,        // 0=Basic, 1=Accredited, 2=Institutional
     pub expiry:       u64,        // Unix timestamp; 0 = no expiry (see note below)
     pub jurisdiction: String,     // ISO-3166-1 alpha-2 (e.g. "US", "GB")
@@ -210,14 +214,14 @@ pub struct KycRecord {
 **Zero-expiry convention.** `expiry` is a Unix timestamp in seconds, with one special value:
 
 - `expiry = 0` means the approval **never expires**. It is a permanent approval and remains valid indefinitely.
-- `expiry > 0` is an absolute timestamp. Once the current ledger time passes that timestamp the record is **expired** and transfers are denied.
+- `expiry > 0` is an absolute timestamp. Once the current ledger time reaches that timestamp (ledger time ≥ `expiry`) the record is **expired** and transfers are denied.
 
 Zero is therefore *not* "the beginning of time" and must not be confused with a timestamp that has already elapsed. A record with `expiry = 0` is valid forever; a record with a past non-zero timestamp is expired. The value is set through [`approve`](#kyc-operations) (and `approve_batch`); see the [operator note](#approve-a-kyc-holder) for how to choose it.
 
 #### `KycStatus`
 | Value | Meaning |
 |---|---|
-| `Pending` | Record exists but not yet approved |
+| `Pending` | Reserved; no current entry point persists this status (see [lifecycle §2](kyc-approval-lifecycle.md#2-holder-states)) |
 | `Approved` | Active approval; transfers allowed |
 | `Rejected` | Rejected by a verifier |
 | `Revoked` | Previously approved, now revoked |
@@ -258,6 +262,15 @@ pub struct KycFullRecord {
 | 6 | `NotAdmin` | Caller is not in the admin list |
 | 7 | `EmptyAdminList` | Removing last admin would leave list empty |
 | 8 | `NotAuthorized` | Caller is neither the subject nor an admin |
+| 9 | `AlreadyAtSchemaVersion` | `migrate_schema` target equals the current schema version |
+| 10 | `MigrationVersionNotSequential` | `migrate_schema` target is not current version + 1 |
+| 11 | `BatchTooLarge` | `approve_batch` / `revoke_batch` given more than 20 subjects |
+| 12 | `AdminAlreadyExists` | Address is already an admin (`add_admin`, `propose_admin`, `accept_admin`) |
+| 13 | `InvalidTier` | `update_tier` called with `new_tier` greater than 2 |
+| 14 | `InvalidExpiry` | Non-zero `expiry` is at or before the current ledger timestamp |
+| 15 | `EmptyBatch` | `approve_batch` given an empty list |
+| 16 | `InvalidRevokeTier` | `revoke` on a record whose stored tier is greater than 2 |
+| 17 | `DuplicateHistoryEntry` | Next lifecycle-history or per-subject log slot is already occupied (storage-consistency guard) |
 
 ### Methods
 
@@ -291,6 +304,8 @@ get_verifiers(env, start: u32, limit: u32) → Vec<Address>   // limit capped at
 ```
 Only `add_verifier` and `remove_verifier` are admin-only; the verifier listing and count queries require no authorization. Ordinary KYC write methods require verifier membership.
 
+`remove_verifier` does not revoke approvals the verifier already issued, and it emits no event. To take a verifier out of service safely, follow the [Verifier-Key Revocation Runbook](verifier-key-revocation.md).
+
 ---
 
 #### KYC operations
@@ -303,7 +318,9 @@ revoke_batch(env, verifier: Address, subjects: Vec<Address>)  // max 20
 update_tier(env, verifier: Address, subject: Address, new_tier: u32)
 revoke_all_by_verifier(env, caller: Address, verifier: Address)  // admin-only, cap 50/call
 ```
-`approve` / `approve_batch` require the subject to have an ISO-3166-1 alpha-2 jurisdiction. `update_tier` only works on currently Approved subjects.
+`revoke_all_by_verifier` always scans the first 50 entries of the verifier's subject index; repeated calls do not advance to later entries. See the [Verifier-Key Revocation Runbook](verifier-key-revocation.md#how-the-registry-behaves).
+
+`approve` / `approve_batch` require the subject to have an ISO-3166-1 alpha-2 jurisdiction. `update_tier` only works on subjects whose stored status is Approved (including expired ones) and only accepts tiers 0–2. `approve` / `approve_batch` do not range-check `tier`; pass only `0`, `1`, or `2` (see [tier guidance](kyc-jurisdiction-tier-guidance.md#3-what-the-contract-enforces)). For the full state/transition table see [kyc-approval-lifecycle.md](kyc-approval-lifecycle.md#4-transitions).
 
 **`expiry` argument (zero-expiry convention).** The `expiry` parameter is stored as-is in [`KycRecord.expiry`](#kycrecord):
 
@@ -331,13 +348,16 @@ These examples are illustrative only and are not a complete list of accepted jur
 #### Queries
 ```
 is_approved(env, addr: Address) → bool
-get_record(env, addr: Address) → KycRecord
+get_record(env, addr: Address) → KycRecord          // panics if no record
+get_record_opt(env, addr: Address) → Option<KycRecord>
+get_kyc_state(env, addr: Address) → KycState        // Missing|Approved|Expired|Revoked|Rejected|Pending
 get_tier(env, addr: Address) → u32
 get_subjects_by_verifier(env, verifier: Address, start: u32, limit: u32) → Vec<Address>
 get_lifecycle_history(env, subject: Address, start: u32, limit: u32) → Vec<KycTransition>
-lifecycle_count(env, subject: Address) → u32
+get_lifecycle_count(env, subject: Address) → u32
 get_expiring_soon(env, within_seconds: u64, start: u32, limit: u32) → Vec<ExpiringRecord>
 get_verifier_log(env, start: u32, limit: u32) → Vec<VerifierLogEntry>
+verifier_log_count(env) → u32
 get_full_record(env, requester: Address, subject: Address) → KycFullRecord
 ```
 
@@ -444,7 +464,7 @@ unpause(env)  // sets rules.paused = false; admin-only
 add_to_blocklist(env, addr: Address)
 remove_from_blocklist(env, addr: Address)
 is_blocklisted(env, addr: Address) → bool
-get_blocklist(env, start: u32, limit: u32) → Vec<Address>
+get_blocklist(env, page: u32, page_size: u32) → Vec<Address>   // page is 0-based
 blocklist_count(env) → u32
 ```
 
@@ -507,21 +527,21 @@ evaluate_transfer(env, from: Address, to: Address, amount: i128) → TransferDec
 4. `FromNotAllowlisted` / `ToNotAllowlisted` — allowlist mode active and address absent (from checked before to)
 5. KYC checks on `from` (`Missing → Expired → Revoked → Rejected → Pending`), then the same sequence on `to`
 6. Jurisdiction checks (`FromJurisdictionBlocked`, `ToJurisdictionBlocked`, `SameJurisdictionRequired`)
-7. Tier policy (`TierPolicyBlocked`, `TierFromBelowMin`, `TierToBelowMin`, `TierAmountExceeded`)
-8. Risk scoring (`RiskScoreTooHigh`)
-9. Amount cap (`AmountExceeded`)
-10. Sender holding period (`HoldingPeriodNotMet`)
-11. Recipient holding period (`RecipientHoldingPeriodExceeded`)
-12. Holder cap (`MaxHoldersReached`)
+7. Amount cap (`AmountExceeded`)
+8. Sender holding period (`HoldingPeriodNotMet`)
+9. Recipient holding period (`RecipientHoldingPeriodExceeded`)
+10. Holder cap (`MaxHoldersReached`)
+11. Tier policy (`TierPolicyBlocked`, `TierFromBelowMin`, `TierToBelowMin`, `TierAmountExceeded`)
+12. Risk scoring (`RiskScoreTooHigh`)
 
-> **Note:** This table reflects the current source order in `evaluate_transfer_inner`. If future rule additions change this ordering a version bump and a doc update will accompany the change.
+> **Note:** This table reflects the current source order in `evaluate_transfer_inner`. If future rule additions change this ordering a version bump and a doc update will accompany the change. `test_denial_matrix_precedence` in `contracts/compliance-engine/src/test.rs` pins the order for pause, blocklist, KYC, holding period, and tier policy. For operator actions per reason, see the [Transfer-Denial Troubleshooting Matrix](transfer-denial-troubleshooting.md).
 
 ---
 
 #### Holder tracking
 ```
 holder_count(env) → u32
-register_holder(env, addr: Address)   // called by asset tokens on first receive
+register_holder(env, addr: Address)   // called by asset tokens when an address receives tokens
 ```
 
 ---
@@ -576,7 +596,7 @@ pub struct RecoveryProposal {
 | 2 | `KycNotApproved` | Sender or receiver lacks active KYC |
 | 3 | `TransferBlocked` | Compliance engine returned false |
 | 4 | `InsufficientBalance` | Sender balance too low |
-| 5 | `AllowanceExpired` | SEP-41 allowance is past its expiration ledger |
+| 5 | `AllowanceExpired` | `approve` called with an `expiration_ledger` that is already in the past (spending an expired allowance fails with `InsufficientAllowance`) |
 | 6 | `InsufficientAllowance` | Allowance too small for requested amount |
 | 7 | `AccountFrozen` | Account is individually frozen |
 | 8 | `NegativeAmount` | Transfer amount ≤ 0 |
@@ -613,7 +633,7 @@ Both `transfer` and `transfer_from` funnel into the same internal helper, so the
 
 1. **Amount validation** — a non-positive amount fails with `NegativeAmount`.
 2. **Reentrancy guard** — the guard is acquired; a nested transfer attempt is rejected.
-3. **Delegated authorization (only for `transfer_from`)** — `spender.require_auth()` is called, then the `from → spender` allowance is checked for existence, sufficiency (`InsufficientAllowance`), and expiry (`AllowanceExpired`). Direct `transfer` skips this step and instead authorizes the `from` address via `from.require_auth()`.
+3. **Delegated authorization (only for `transfer_from`)** — `spender.require_auth()` is called, then the `from → spender` allowance is checked for sufficiency (`InsufficientAllowance`); a missing or expired allowance reads as zero, so it fails the same way. Direct `transfer` skips this step and instead authorizes the `from` address via `from.require_auth()`.
 4. **Token-level frozen checks** — `from` and `to` are checked against the per-account freeze flag; either being frozen fails with `AccountFrozen`.
 5. **KYC / compliance gate** — `compliance::check_transfer` is invoked, which calls the compliance engine's `evaluate_transfer`. A KYC-related denial maps to `KycNotApproved`; any other compliance denial maps to `TransferBlocked`. This gate runs for both direct and delegated transfers and cannot be skipped.
 6. **Holder capacity check** — if `to` is a new holder, the engine's holder cap is enforced.
@@ -717,10 +737,19 @@ Returns a snapshot of all on-chain token metadata in a single call. Used by expl
 ### Lifecycle state machine
 ```
 Created ──issue()──► Issued ──partial_settle()──► PartiallySettled ──settle()──► FullySettled
-                        │                                                              │
-                        └──────────────────settle()────────────────────────────────────┘
-                                                                          (supply → 0) ► Redeemed
+   │                    │                                │                             │
+   │                    └──────────────settle()──────────┼────────────────────────────►│
+   └── partial_settle() / settle() are also accepted ────┘                             │
+       directly from Created (no tokens issued)                                        │
+                                                                                       ▼
+            PartiallySettled or FullySettled ── redeem() / burn() / burn_from() ──► Redeemed
+                                                 (only when total supply reaches 0)
 ```
+
+`partial_settle()` with an amount equal to `face_value_usd` moves straight to
+`FullySettled`. Every transition appends a `JournalEntry`; see the
+[invoice lifecycle validation worksheet](invoice-lifecycle-validation-worksheet.md)
+for the full transition and rejection matrix with test evidence.
 
 ### Terminology: settlement, redemption, and burn
 
@@ -728,15 +757,15 @@ These three operations are distinct and are **not** synonyms. Settlement records
 
 | Term | Method(s) | Caller | State transition | Effect on supply / outstanding amount |
 |---|---|---|---|---|
-| Partial settlement | `partial_settle(invoice_id, settlement_amount)` | Admin | `Issued` → `PartiallySettled` (or stays `PartiallySettled`) | No change to token supply. Increases the recorded `settlement_amount`; the outstanding (unsettled) amount decreases by `settlement_amount`. |
-| Full settlement | `settle(invoice_id)` | Admin | `Issued` or `PartiallySettled` → `FullySettled` | No change to token supply. Records the remaining amount as settled; outstanding amount becomes zero and redemption becomes available. |
-| Redemption | `redeem(invoice_id, from, amount)` | Token holder (`from.require_auth()`) | `FullySettled` → `Redeemed` once total supply reaches zero; otherwise stays `FullySettled` | Burns the redeemed tokens, reducing total supply. When supply reaches zero the invoice moves to `Redeemed`. Requires prior settlement (`NotSettled` otherwise). |
-| Burn (SEP-41) | `burn(invoice_id, from, amount)`, `burn_from(spender, invoice_id, from, amount)` | Token holder (`from`) or approved spender (`spender`) | No lifecycle transition; status is unchanged | Reduces total supply by `amount`. Does not record settlement and does not by itself move the invoice to `Redeemed`. |
+| Partial settlement | `partial_settle(invoice_id, settlement_amount)` | Admin | `Created` or `Issued` → `PartiallySettled`, or → `FullySettled` when `settlement_amount` equals `face_value_usd`. Accepted once: a second call returns `AlreadySettled`. | No change to token supply. Sets the recorded `settlement_amount`; the outstanding (unsettled) amount is `face_value_usd - settlement_amount`. |
+| Full settlement | `settle(invoice_id)` | Admin | `Created`, `Issued`, or `PartiallySettled` → `FullySettled` | No change to token supply. Sets `settlement_amount` to `face_value_usd`; outstanding amount becomes zero and redemption of full balances becomes available. |
+| Redemption | `redeem(invoice_id, from, amount)` | Token holder (`from.require_auth()`) | `PartiallySettled` or `FullySettled` → `Redeemed` once total supply reaches zero; otherwise unchanged | Burns the redeemed tokens, reducing total supply. In `PartiallySettled` each holder is capped at their pro-rata share of `settlement_amount`. Requires prior settlement (`NotSettled` otherwise). |
+| Burn (SEP-41) | `burn(invoice_id, from, amount)`, `burn_from(spender, invoice_id, from, amount)` | Token holder (`from`) or approved spender (`spender`) | `PartiallySettled` or `FullySettled` → `Redeemed` when total supply reaches zero; in `Created` or `Issued` the status is unchanged | Reduces total supply by `amount`. Does not record settlement, does not apply the pro-rata redemption cap, and does not update the redemption-dust accumulator. |
 
 Notes:
-- Settlement methods (`settle`, `partial_settle`) are admin-only and are blocked while the lifecycle pause is active (`LifecyclePaused`).
-- `redeem` is the only path that advances an invoice to `Redeemed`, and only when the resulting supply is zero.
-- `burn` / `burn_from` are the standard SEP-41 supply-reduction methods; they are not a substitute for `redeem` when the goal is to close out a settled invoice.
+- Settlement methods (`settle`, `partial_settle`, `batch_settle`) are admin-only and are blocked while the lifecycle pause is active (`LifecyclePaused`). `redeem` is also blocked by the lifecycle pause; `burn` and `burn_from` are not.
+- `redeem`, `burn`, and `burn_from` all move a settled invoice to `Redeemed` when the resulting supply is zero. Only `redeem` applies the settlement-ratio cap and redemption accounting.
+- `burn` / `burn_from` are the standard SEP-41 supply-reduction methods; they are not a substitute for `redeem` when holders are being paid out against a settlement.
 
 #### Example lifecycle (plain amounts)
 
@@ -748,7 +777,7 @@ Assume an invoice with `face_value_usd = 1000` and 1000 tokens issued (1 token p
 4. `settle(invoice_id)` — invoice is `FullySettled`; supply is still 1000; outstanding amount is 0; redemption is now open.
 5. `redeem(invoice_id, holder, 1000)` — holder's tokens are burned; supply becomes 0; invoice becomes `Redeemed`.
 
-If instead a holder calls `burn(invoice_id, holder, 1000)` at step 5, supply also becomes 0, but the call is a plain SEP-41 burn and does not itself perform the redemption accounting path.
+If instead a holder calls `burn(invoice_id, holder, 1000)` at step 5, supply also becomes 0 and the invoice also moves to `Redeemed`, but the call is a plain SEP-41 burn: it skips the settlement-ratio cap and the redemption-dust accounting that `redeem` performs.
 
 ### Data structures
 
@@ -781,8 +810,9 @@ pub struct InvoiceMeta {
 #### `JournalEntry`
 ```rust
 pub struct JournalEntry {
+    pub event_tag:   String,         // "issued", "partially_settled", "fully_settled", "redeemed", or an admin-supplied tag
     pub from_status: InvoiceStatus,
-    pub to_status:   InvoiceStatus,
+    pub to_status:   InvoiceStatus,  // equals from_status for entries added by append_journal_entry
     pub ledger:      u32,
     pub timestamp:   u64,
 }
@@ -792,20 +822,26 @@ pub struct JournalEntry {
 | Code | Name | When |
 |---|---|---|
 | 1 | `AlreadyInitialized` | `initialize` called after deploy |
-| 2 | `AlreadySettled` | Attempting to re-settle |
-| 3 | `NotSettled` | Redeeming before settlement |
+| 2 | `AlreadySettled` | Action not permitted once settlement is recorded: `settle` or `partial_settle` repeated, `issue`, `update_meta`, or `transfer` / `transfer_from` in `FullySettled` or `Redeemed` |
+| 3 | `NotSettled` | `redeem` in `Created`, `Issued`, or `Redeemed` |
 | 4 | `InsufficientBalance` | Holder balance too low |
-| 5 | `NegativeAmount` | Amount ≤ 0 |
-| 8 | `KycNotApproved` | Recipient lacks active KYC |
-| 9 | `CompliancePaused` | Global pause is active |
+| 5 | `NegativeAmount` | Amount < 0 on `transfer`, `transfer_from`, or `approve` |
+| 6 | `InsufficientAllowance` | `transfer_from` / `burn_from` above the approved allowance |
+| 7 | `AllowanceExpired` | Allowance `expiration_ledger` has passed |
+| 8 | `KycNotApproved` | Recipient lacks active KYC, or the compliance engine denied for a KYC reason |
+| 9 | `CompliancePaused` | Reserved; not currently returned. A compliance-engine pause surfaces as `TransferBlocked` (11) |
+| 10 | `Blocklisted` | Reserved; not currently returned. A blocklist denial surfaces as `TransferBlocked` (11) |
+| 11 | `TransferBlocked` | The compliance engine denied the operation for a non-KYC reason (pause, blocklist, limits) |
 | 12 | `PastDueDate` | Invoice due date already passed |
-| 13 | `InvoiceNotFound` | No invoice with given ID |
+| 13 | `InvoiceNotFound` | No invoice with given ID (`set_webhook`, `append_journal_entry`, `batch_settle` items) |
 | 14 | `InvoiceAlreadyExists` | Duplicate invoice_id on create |
-| 16 | `InvalidLifecycleTransition` | Transition not permitted from current state |
-| 17 | `OverSettlement` | Amount exceeds face value |
-| 18 | `UnderSettlement` | Settlement amount is zero or negative |
+| 15 | `InvalidWebhook` | Non-empty webhook that is not an `https://` URL of 8–256 bytes |
+| 16 | `InvalidLifecycleTransition` | `transfer` / `transfer_from` while the invoice is still `Created` |
+| 17 | `OverSettlement` | Amount exceeds face value, or `redeem` exceeds the holder's pro-rata cap |
+| 18 | `UnderSettlement` | Settlement or redemption amount is zero or negative |
 | 19 | `LifecyclePaused` | Lifecycle pause is active |
-| 20 | `InvalidMetadata` | Malformed ISIN, currency, or other field |
+| 20 | `InvalidMetadata` | Malformed currency, IPFS hash, or other field; invalid `get_invoices_page` page size |
+| 21 | `EmptyEventTag` | `append_journal_entry` called with an empty tag |
 
 ### Methods
 
@@ -822,36 +858,41 @@ update_meta(env, invoice_id: String, new_meta: InvoiceMeta)  // admin-only; only
 #### Lifecycle
 ```
 issue(env, invoice_id: String, to: Address, amount: i128)
-    // admin-only; mints tokens; KYC-gated; capped at face_value_usd
+    // admin-only; mints tokens; KYC-gated; capped at face_value_usd; only in Created/Issued
 settle(env, invoice_id: String)
-    // admin-only; records full settlement; opens redemption
+    // admin-only; Created/Issued/PartiallySettled → FullySettled; opens redemption
 partial_settle(env, invoice_id: String, settlement_amount: i128)
-    // admin-only; records partial payment
+    // admin-only; Created/Issued → PartiallySettled (or FullySettled at face value); once only
+batch_settle(env, settlements: Vec<(String, i128)>) → Vec<BatchSettleResult>
+    // admin-only; runs partial_settle per item (max 10); per-item error codes, no panic
 redeem(env, invoice_id: String, from: Address, amount: i128)
-    // holder; burns tokens proportional to settlement ratio
+    // holder; PartiallySettled/FullySettled; capped at the holder's pro-rata share of settlement
 ```
 
 ---
 
 #### Lifecycle pause
 ```
-pause_lifecycle(env)    // admin-only; blocks settle() and redeem()
+pause_lifecycle(env)    // admin-only; blocks settle(), partial_settle(), batch_settle() items, and redeem()
 unpause_lifecycle(env)  // admin-only
 lifecycle_paused(env) → bool
 ```
-Ordinary transfers in `Issued` state are unaffected by the lifecycle pause.
+Ordinary transfers in `Issued` and `PartiallySettled` states, `issue`, `burn`, and `burn_from` are unaffected by the lifecycle pause.
 
 ---
 
 #### Queries
 ```
-invoice_status(env, invoice_id: String) → InvoiceStatus
+invoice_status(env, invoice_id: String) → InvoiceStatus   // returns Created for an unknown ID
 settlement_amount(env, invoice_id: String) → i128
 get_journal(env, invoice_id: String) → Vec<JournalEntry>
-is_settled(env) → bool          // convenience; checks first invoice
-total_supply(env) → i128
-balance(env, id: Address) → i128
+is_settled(env, invoice_id: String) → bool   // true in PartiallySettled, FullySettled, Redeemed
+total_supply(env, invoice_id: String) → i128
+balance(env, id: Address, invoice_id: String) → i128
 ```
+
+`invoice_status` does not prove that an invoice exists. Confirm existence with
+`get_meta` or `list_invoices` before acting on a status read.
 
 ---
 
@@ -860,9 +901,9 @@ balance(env, id: Address) → i128
 name(env) → String       // "Veritoken Invoice"
 symbol(env) → String     // "VTINV"
 decimals(env) → u32      // 7
-transfer(env, from, to, amount, invoice_id)
-transfer_from(env, spender, from, to, amount, invoice_id)
-approve(env, from, spender, amount, expiration_ledger, invoice_id)
+transfer(env, invoice_id, from, to, amount)
+transfer_from(env, spender, invoice_id, from, to, amount)
+approve(env, from, spender, invoice_id, amount, expiration_ledger)
 burn(env, invoice_id, from, amount)
 burn_from(env, spender, invoice_id, from, amount)
 ```
@@ -925,7 +966,7 @@ pub struct ForcedTransferEntry {
 | 1 | `AlreadyInitialized` | Constructor called twice |
 | 2 | `NegativeShares` | Share amount ≤ 0 |
 | 3 | `InsufficientShares` | Sender share balance too low |
-| 4 | `NoShares` | Attempting to claim dividend with zero shares |
+| 4 | `NoShares` | `deposit_dividend` called while total shares is zero |
 | 5 | `KycNotApproved` | Recipient lacks active KYC |
 | 6 | `KycTierTooLow` | Recipient KYC tier below `kyc_tier_required` |
 | 7 | `CompliancePaused` | Global pause is active |

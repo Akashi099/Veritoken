@@ -346,7 +346,7 @@ impl ComplianceEngine {
         // the on-chain policy audit trail remains meaningful.  An empty string
         // would produce a `PolicyRecord` with no human-readable context, making
         // it impossible to understand why a rule change was made after the fact.
-        if description.len() == 0 {
+        if description.is_empty() {
             panic_with_error!(env, ComplianceError::EmptyDescription);
         }
         Self::validate_rules(&env, &new_rules);
@@ -844,7 +844,7 @@ impl ComplianceEngine {
         // makes debugging impossible and produces a compliance record with no
         // human-readable context — the audit trail entry would be effectively
         // useless.
-        if reason.len() == 0 {
+        if reason.is_empty() {
             panic_with_error!(env, ComplianceError::EmptyEvaluationReason);
         }
         env.storage().instance().extend_ttl(THRESHOLD, BUMP);
@@ -865,7 +865,7 @@ impl ComplianceEngine {
         // Reject blank comments before touching any state.  A blank
         // governance comment makes the policy audit trail hard to interpret
         // and cannot support a clear narrative for later reviews.
-        if comment.len() == 0 {
+        if comment.is_empty() {
             panic_with_error!(env, ComplianceError::EmptyGovernanceComment);
         }
         env.storage().instance().extend_ttl(THRESHOLD, BUMP);

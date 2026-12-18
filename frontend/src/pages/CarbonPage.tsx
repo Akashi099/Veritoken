@@ -155,7 +155,7 @@ export default function CarbonPage() {
 
   const [mintTo, setMintTo] = useState("");
   const [mintAmount, setMintAmount] = useState("");
-  const [mintLoading, _setMintLoading] = useState(false);
+  const [mintLoading, setMintLoading] = useState(false);
 
   const [transferTo, setTransferTo] = useState("");
   const [transferAmount, setTransferAmount] = useState("");
@@ -235,7 +235,7 @@ export default function CarbonPage() {
     }
   };
 
-  const handleMint = (e: React.FormEvent) => {
+  const handleMint = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!connected || !address) return;
     if (mintTo && !mintToValidation.isValid) {
@@ -247,17 +247,28 @@ export default function CarbonPage() {
       return;
     }
     const recipient = mintTo || address;
-    setConfirm({
-      title: "Issue Carbon Credits",
-      description: `You are about to mint ${mintAmount} tCO₂e to ${recipient.slice(0, 8)}…${recipient.slice(-4)}.`,
-      onConfirm: async () => {
-        await contracts.carbon.mint(address, recipient, BigInt(mintAmount), mintTx.wrapSign(signTx));
-        mintTx.set("idle");
-        addToast("Credits issued successfully.", "success");
-        setMintAmount("");
-        setMintTo("");
-      },
-    });
+    const amount = mintAmount;
+    setMintLoading(true);
+    try {
+      const [meta, supply] = await Promise.all([
+        contracts.carbon.getMeta(),
+        contracts.carbon.totalSupply(),
+      ]);
+      setConfirm({
+        title: "Issue Carbon Credits",
+        description: `Project: ${meta.project_name} (${meta.project_id}); vintage: ${meta.vintage_year}; standard: ${meta.standard}; country: ${meta.country}; verifier: ${meta.verifier}. Mint ${amount} whole token units (${amount} tCO₂e) to ${recipient}. Outstanding supply: ${supply.toString()} → ${(supply + BigInt(amount)).toString()} units, based on this read; concurrent transactions may change it. Contract: ${CONTRACT_IDS.carbonToken}. Issuance creates transferable credits and cannot be undone by this form. Confirm external registry evidence and authorization before signing; metadata alone does not prove an off-chain environmental claim.`,
+        onConfirm: async () => {
+          await contracts.carbon.mint(address, recipient, BigInt(amount), signTx);
+          addToast("Credits issued successfully.", "success");
+          setMintAmount("");
+          setMintTo("");
+        },
+        });
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : "Could not load issuance details. Try again.", "error");
+    } finally {
+      setMintLoading(false);
+    }
   };
 
   const handleTransfer = (e: React.FormEvent) => {
@@ -293,7 +304,7 @@ export default function CarbonPage() {
     }
     setConfirm({
       title: "Retire Carbon Credits",
-      description: `You are about to permanently retire ${retireAmount} tCO₂e${retireBeneficiary ? ` on behalf of ${retireBeneficiary}` : ""}.`,
+      description: `Permanently burn ${retireAmount} whole token units (${retireAmount} tCO₂e) from retiree ${address}. Beneficiary name: ${retireBeneficiary || "Not specified"}. Reason: ${retireReason || "Not specified"}. The beneficiary is receipt metadata, not a token recipient. This reduces outstanding supply and increases total retired by ${retireAmount}; the burned units cannot be recovered. An immutable receipt will be stored on contract ${CONTRACT_IDS.carbonToken}. After confirmation, open Receipts and use its zero-based index with Verify on-chain (verify_receipt); the serial is <project_id>-<index>. The index is assigned on-chain and is not known before submission.`,
       onConfirm: async () => {
         setRetireLoading(true);
         setLastReceipt(null);
@@ -701,10 +712,11 @@ export default function CarbonPage() {
       {confirm && (
         <ConfirmDialog
           title={confirm.title}
-          description={confirm.description}
+          description={<div style={{ maxHeight: "50vh", overflowY: "auto", overflowWrap: "anywhere" }}>{confirm.description}</div>}
           onConfirm={() => runConfirmed(confirm.onConfirm)}
           onCancel={() => setConfirm(null)}
           loading={confirmLoading}
+          showNetwork
         />
       )}
     </div>

@@ -39,7 +39,7 @@ const HELP_ITEMS = [
   },
   {
     heading: "What does Import do?",
-    body: "Loads a previously exported JSON file and lets you preview the stored settings. Importing and \"Apply\" on this page only prepare the configuration for review — they do not send a transaction. To activate the rules on-chain, save them from the Compliance Rules form on the Admin page (\"Save Rules\" or \"Propose Rule Change\"), which requires a connected admin wallet.",
+    body: "Loads a JSON file for preview. Confirm review prepares values locally and sends no transaction. Manually enter supported rule fields in Admin for a separate authorized save; this page does not populate that form. Tier policies and risk config require separate supported contract calls. Proposed rules need activation after their delay.",
   },
   {
     heading: "When would I use this?",
@@ -47,11 +47,11 @@ const HELP_ITEMS = [
   },
   {
     heading: "Is the paused flag included?",
-    body: "Yes — the exported file captures the full rule set, including the paused flag. Importing into a live environment while paused is true will immediately pause that environment when applied.",
+    body: "Yes — the exported file captures the paused flag. Import and Apply here do not change transfers. Saving paused=true on-chain from the Admin page pauses transfers checked by that compliance engine; a proposal requires separate activation after its delay.",
   },
   {
     heading: "How do state snapshots and restore work? (issue #448)",
-    body: "\"Take snapshot now\" captures the live compliance rules, tier policies, risk config, and blocklist into a local, timestamped record you can come back to later. Restoring a snapshot loads it into the same preview/apply flow used for file import above — it never writes on-chain by itself. Before applying, review the preview, confirm your wallet is connected to the intended network, and note that a paused=true snapshot will immediately re-pause transfers on apply (the same warning shown for file imports). Snapshots are stored only in this browser; they are not shared across devices.",
+    body: "Take snapshot now stores rules, tier policies, risk config, and up to the first 50 blocklisted addresses in this browser. Restore loads only the configuration preview; it does not restore the blocklist or write on-chain. To reverse a later on-chain change, review the earlier values and submit separate authorized transactions. Snapshots are not shared across devices.",
   },
 ];
 
@@ -140,10 +140,12 @@ export function ConfigFileExplainer() {
         export timestamp, and a format version. Blocklisted addresses are not included.
       </p>
       <p style={{ margin: 0 }}>
-        <strong>Importing does not activate a policy.</strong> Import and Apply here only load the
+        <strong>Importing does not activate a policy.</strong> Import and review here only load the
         settings for review; no transaction is sent. Changes take effect on-chain only when an admin
-        saves them from the Compliance Rules form on the Admin page (&ldquo;Save Rules&rdquo; or
-        &ldquo;Propose Rule Change&rdquo;).
+        manually enters and saves supported rule values in the Compliance Rules form on the Admin page.
+        This page does not populate that form. Tier policies and risk config require separate
+        supported contract calls; the Admin form does not restore them. Proposals require
+        separate activation after their delay.
       </p>
     </section>
   );
@@ -233,7 +235,7 @@ export default function ComplianceConfigIOPage() {
   const handleRestoreSnapshot = (snapshot: AdminSnapshot) => {
     setImportError(null);
     setImportedConfig(snapshot.config);
-    addToast("Snapshot loaded — review it below, then Apply.", "info");
+    addToast("Snapshot loaded for review only. No on-chain state or blocklist changed.", "info");
   };
 
   // ── Import (file pick) ──────────────────────────────────────────────────
@@ -278,7 +280,7 @@ export default function ComplianceConfigIOPage() {
       // NOTE: submitting rules on-chain is handled by the existing AdminPage write path.
       // This page surfaces the config for review; a future iteration will wire the
       // write call directly from here once multi-step form support is added.
-      addToast("Config loaded — apply the rules in the Admin page.", "success");
+      addToast("Review prepared. No transaction sent; manually enter supported rules on the Admin page.", "success");
       setConfirmOpen(false);
     } catch (err) {
       addToast(err instanceof Error ? err.message : "Apply failed.", "error");
@@ -323,7 +325,7 @@ export default function ComplianceConfigIOPage() {
         </Card>
 
         {/* ── Import card ──────────────────────────────────────────────── */}
-        <Card title="Import configuration" subtitle="Load a previously exported JSON file to preview and apply its settings.">
+        <Card title="Import configuration" subtitle="Load a JSON file for review. No on-chain changes are made here.">
           <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
             {/* Hidden file input */}
             <input
@@ -350,6 +352,12 @@ export default function ComplianceConfigIOPage() {
 
             {importedConfig && (
               <>
+                <p role="status" className="muted">
+                  File parsed. Review every value before use; parsing does not verify contract
+                  limits, permissions, current chain state, or transfer eligibility.
+                  Source network: {importedConfig.network}; selected network: {network}.
+                  No settings have been applied on-chain.
+                </p>
                 <div
                   style={{
                     borderRadius: 10,
@@ -361,13 +369,13 @@ export default function ComplianceConfigIOPage() {
                   <ConfigPreview config={importedConfig} />
                 </div>
 
-                <WalletGuard message="Connect your wallet to apply this configuration.">
+                <WalletGuard message="Connect your wallet to confirm configuration review.">
                   <button
                     onClick={() => setConfirmOpen(true)}
                     disabled={applyLoading}
                     style={{ alignSelf: "flex-start" }}
                   >
-                    Apply to {network}
+                    Review for {network} (no transaction)
                   </button>
                 </WalletGuard>
               </>
@@ -378,7 +386,7 @@ export default function ComplianceConfigIOPage() {
         {/* ── State snapshots card (issue #448) ───────────────────────── */}
         <Card
           title="State Snapshots"
-          subtitle="Capture and restore the compliance rules, tier policies, risk config, and blocklist at a point in time."
+          subtitle="Capture a local configuration preview and up to 50 blocklisted addresses. Restore does not write on-chain."
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
             <div style={{ display: "flex", gap: "0.6rem", alignItems: "flex-end", flexWrap: "wrap" }}>
@@ -457,13 +465,13 @@ export default function ComplianceConfigIOPage() {
       {/* Confirm dialog */}
       <ConfirmDialog
         open={confirmOpen}
-        title="Apply compliance configuration"
+        title="Review compliance configuration"
         description={
           importedConfig?.rules.paused
-            ? "⚠ This config has paused=true. Applying it will immediately pause all token transfers on this network."
-            : "This will update the compliance rules on-chain. The change takes effect according to the active rule-change delay."
+            ? "This config has paused=true. Confirming here only prepares values for review. A later on-chain save can pause transfers; a proposal requires activation after its delay. No transaction or automatic rollback is provided here."
+            : "Confirming here only prepares values for review. Manually enter supported rules on the Admin page to submit a separate transaction. No form is populated and no on-chain change or automatic rollback occurs here."
         }
-        confirmLabel={applyLoading ? "Applying…" : "Apply"}
+        confirmLabel={applyLoading ? "Preparing…" : "Confirm review"}
         onConfirm={handleApply}
         onCancel={() => setConfirmOpen(false)}
         danger={Boolean(importedConfig?.rules.paused)}

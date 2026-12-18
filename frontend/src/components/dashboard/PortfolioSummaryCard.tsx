@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { Card, Skeleton } from "../ui";
 import { StaleDataIndicator, getQueryFreshness } from "../StaleDataIndicator";
+import HelpPanel, { type HelpItem } from "../HelpPanel";
 import { contracts } from "../../lib/contracts/index";
 import { CONTRACT_IDS } from "../../lib/stellar";
 
@@ -32,6 +33,35 @@ const COLORS: Record<string, string> = {
   Property: "#10b981",
   Carbon: "#f59e0b",
 };
+
+// ── Portfolio filter help copy ────────────────────────────────────────────────
+
+const PORTFOLIO_FILTER_HELP_ITEMS: HelpItem[] = [
+  {
+    heading: "Asset filter",
+    body: "The chart and balance rows show only asset types your wallet currently holds. Asset types with a zero balance are hidden. Use the Invoice, Property, and Carbon pages to acquire or transfer tokens.",
+  },
+  {
+    heading: "Invoice tokens",
+    body: "Invoice tokens represent tokenized accounts-receivable invoices. Each unit is backed by an on-chain invoice record with a face value, due date, and IPFS document hash. Tokens can be transferred to other KYC-approved addresses until the invoice is settled.",
+  },
+  {
+    heading: "Property tokens",
+    body: "Property tokens represent fractional ownership of a real-estate asset. Each unit is one share of the on-chain property record. Dividends are distributed pro-rata to all holders when the property admin calls the dividend function.",
+  },
+  {
+    heading: "Carbon tokens",
+    body: "Carbon tokens represent verified carbon credits (1 token = 1 tonne of CO\u2082e). Credits can be transferred between KYC-approved wallets or permanently retired. Retirement is irreversible — retired credits are burned and an on-chain receipt is written.",
+  },
+  {
+    heading: "Network filter",
+    body: "Balances shown here are live on the network configured in your environment (testnet or mainnet). Switching networks requires reconnecting your wallet and updating the contract IDs in the application environment. Testnet balances have no real-world value.",
+  },
+  {
+    heading: "Status filter",
+    body: "Active positions are wallets with a balance greater than zero. The 'No token positions yet' state means this wallet holds no tokens on the current network. KYC approval is required before any tokens can be received; visit the KYC page if your wallet is not yet approved.",
+  },
+];
 
 const ASSET_CONTRACTS: Array<{
   key: keyof typeof CONTRACT_IDS;
@@ -226,6 +256,12 @@ function PortfolioSummaryCardInner({ walletAddress }: Props) {
           </ResponsiveContainer>
         </div>
       )}
+
+      <HelpPanel
+        title="About portfolio filters"
+        items={PORTFOLIO_FILTER_HELP_ITEMS}
+        style={{ marginTop: "1.25rem" }}
+      />
     </Card>
   );
 }

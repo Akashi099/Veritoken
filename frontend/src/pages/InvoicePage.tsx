@@ -11,6 +11,11 @@ import LockupStatusCard from "../components/LockupStatusCard";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../lib/toast";
+import {
+  TransactionSuccessSummary,
+  buildTxSuccessResult,
+  type TxSuccessResult,
+} from "../components/TransactionSuccessSummary";
 import type { InvoiceMeta, ContractEvent, JournalEntry } from "../types";
 
 /**
@@ -92,9 +97,13 @@ export default function InvoicePage() {
 
   const [confirm, setConfirm] = useState<{
     title: string;
-    description: string;
+    description: React.ReactNode;
     onConfirm: () => void;
   } | null>(null);
+
+  useEffect(() => {
+    setConfirm(null);
+  }, [connected, address]);
 
   // Action-specific text announced to screen readers while a request is pending.
   const pendingAnnouncement = issueLoading
@@ -168,10 +177,41 @@ export default function InvoicePage() {
       return;
     }
     setIssueAmountSubmitError(null);
+    const recipient = issueTo || address;
+    setConfirm({
+      title: "Review invoice issuance",
+      description: (
+        <div style={{ maxHeight: "50vh", overflowY: "auto", overflowWrap: "anywhere" }}>
+          <p>Review these values before signing. Invoice details are existing on-chain context; only the recipient and amount are submitted to issue.</p>
+          <p>Metadata amounts are shown in contract units; due date is Unix seconds and rates are basis points (bps).</p>
+          <dl>
+            <dt>Signing wallet</dt><dd>{address}</dd>
+            <dt>Invoice contract</dt><dd>{CONTRACT_IDS.invoiceToken}</dd>
+            <dt>Recipient Address</dt><dd>{recipient}</dd>
+            <dt>Amount (stroops)</dt><dd>{amount.toString()}</dd>
+            {meta ? Object.entries(meta).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key.replace(/_/g, " ")}</dt>
+                <dd>{value === null || value === undefined || value === "" ? "Not provided" : String(value)}</dd>
+              </div>
+            )) : <dd>Invoice metadata unavailable. Return to the page to refresh details before issuing.</dd>}
+          </dl>
+          {meta?.ipfs_doc_hash && <a href={`https://ipfs.io/ipfs/${encodeURIComponent(meta.ipfs_doc_hash)}`} target="_blank" rel="noopener noreferrer">Open invoice evidence (IPFS)</a>}
+        </div>
+      ),
+      onConfirm: async () => {
+        setConfirm(null);
+        await submitIssue(address, recipient, amount);
+      },
+    });
+  };
+
+  const submitIssue = async (issuer: string, recipient: string, amount: bigint) => {
+    if (!connected || address !== issuer || issueLoading) return;
     setIssueLoading(true);
-    issueTx.set("signing");
+    setTxSuccess(null);
     try {
-      await contracts.invoice.issue(
+      const result = await contracts.invoice.issue(
         address,
         issueTo || address,
         amount,
@@ -182,6 +222,20 @@ export default function InvoicePage() {
       issueTx.set("idle");
       setIssueAmount("");
       setIssueTo("");
+      // Show structured success summary with tx hash and next-action CTA.
+      if (result && typeof result === "object" && "hash" in result) {
+        setTxSuccess(
+          buildTxSuccessResult(
+            "Invoice tokens issued",
+            String((result as { hash: string }).hash),
+            "Invoice Token",
+            { label: "View invoice details", onClick: () => setTab("redeem") },
+            typeof (result as { retries?: number }).retries === "number"
+              ? (result as { retries: number }).retries
+              : 0,
+          ),
+        );
+      }
       await loadChainState();
     } catch (err) {
       issueTx.setError(err);
@@ -194,13 +248,25 @@ export default function InvoicePage() {
   const handleSettle = async () => {
     if (!connected || !address || settleLoading) return;
     setSettleLoading(true);
-    settleTx.set("signing");
+    setTxSuccess(null);
     try {
-      await contracts.invoice.settle(address, settleTx.wrapSign(signTx));
-      settleTx.set("confirming");
+      const result = await contracts.invoice.settle(address, signTx);
       addToast("Invoice settled. Redemption is now open.", "success");
       settleTx.set("idle");
       setIsSettled(true);
+      if (result && typeof result === "object" && "hash" in result) {
+        setTxSuccess(
+          buildTxSuccessResult(
+            "Invoice settled",
+            String((result as { hash: string }).hash),
+            "Invoice Token",
+            { label: "Open redemption", onClick: () => setTab("redeem") },
+            typeof (result as { retries?: number }).retries === "number"
+              ? (result as { retries: number }).retries
+              : 0,
+          ),
+        );
+      }
     } catch (err) {
       settleTx.setError(err);
       addToast(err instanceof Error ? err.message : String(err), "error");
@@ -223,13 +289,25 @@ export default function InvoicePage() {
     }
     setRedeemAmountSubmitError(null);
     setRedeemLoading(true);
-    redeemTx.set("signing");
+    setTxSuccess(null);
     try {
-      await contracts.invoice.redeem(address, amount, redeemTx.wrapSign(signTx));
-      redeemTx.set("confirming");
+      const result = await contracts.invoice.redeem(address, amount, signTx);
       addToast("Tokens redeemed successfully.", "success");
       redeemTx.set("idle");
       setRedeemAmount("");
+      if (result && typeof result === "object" && "hash" in result) {
+        setTxSuccess(
+          buildTxSuccessResult(
+            "Tokens redeemed",
+            String((result as { hash: string }).hash),
+            "Invoice Token",
+            { label: "Back to invoice details", onClick: () => setTab("issue") },
+            typeof (result as { retries?: number }).retries === "number"
+              ? (result as { retries: number }).retries
+              : 0,
+          ),
+        );
+      }
       await loadChainState();
     } catch (err) {
       redeemTx.setError(err);
@@ -355,6 +433,7 @@ export default function InvoicePage() {
             </div>
 
             <dl style={styles.dl}>
+              <dt style={{ gridColumn: "1 / -1", fontWeight: 700, marginTop: "0.75rem" }}>Identity</dt>
               <dt style={styles.dt}>Invoice ID</dt>
               <dd style={styles.dd}>{meta.invoice_id}</dd>
 
@@ -364,6 +443,7 @@ export default function InvoicePage() {
               <dt style={styles.dt}>Debtor</dt>
               <dd style={styles.dd}>{meta.debtor}</dd>
 
+              <dt style={{ gridColumn: "1 / -1", fontWeight: 700, marginTop: "0.75rem" }}>Economics</dt>
               <dt style={styles.dt}>Face Value</dt>
               <dd style={styles.dd}>
                 {Number(meta.face_value_usd).toLocaleString()} {meta.currency}
@@ -372,6 +452,7 @@ export default function InvoicePage() {
               <dt style={styles.dt}>Discount Rate</dt>
               <dd style={styles.dd}>{meta.discount_rate_bps} bps</dd>
 
+              <dt style={{ gridColumn: "1 / -1", fontWeight: 700, marginTop: "0.75rem" }}>Dates</dt>
               <dt style={styles.dt}>Due Date</dt>
               <dd style={styles.dd}>
                 {new Date(
@@ -381,6 +462,7 @@ export default function InvoicePage() {
                 ).toLocaleDateString()}
               </dd>
 
+              <dt style={{ gridColumn: "1 / -1", fontWeight: 700, marginTop: "0.75rem" }}>Token supply</dt>
               <dt style={styles.dt}>Total Supply</dt>
               <dd style={styles.dd}>
                 {totalSupply !== null
@@ -391,7 +473,8 @@ export default function InvoicePage() {
 
               {meta.ipfs_doc_hash && (
                 <>
-                  <dt style={styles.dt}>IPFS Doc Hash</dt>
+                  <dt style={{ gridColumn: "1 / -1", fontWeight: 700, marginTop: "0.75rem" }}>Evidence</dt>
+              <dt style={styles.dt}>IPFS Doc Hash</dt>
                   <dd
                     style={{
                       ...styles.dd,
@@ -426,6 +509,7 @@ export default function InvoicePage() {
               )}
             </dl>
 
+            <h3 style={{ fontSize: "0.9rem", marginTop: "1.25rem" }}>Settlement</h3>
             {/* Admin: settle button, visible only when not yet settled */}
             {connected && isSettled === false && (
               <div style={{ marginTop: "1.25rem" }}>
@@ -471,6 +555,13 @@ export default function InvoicePage() {
         )}
       </Card>
 
+      {/* ── Transaction success summary (issue #686) ───────────────────── */}
+      <TransactionSuccessSummary
+        result={txSuccess}
+        onDismiss={() => setTxSuccess(null)}
+        explorerBase="https://stellar.expert/explorer/testnet"
+      />
+
       {/* ── Tabs ───────────────────────────────────────────────────────── */}
       <div style={styles.tabs}>
         <button
@@ -502,6 +593,8 @@ export default function InvoicePage() {
           <Card>
             <TxStatusBanner stage={issueTx.stage} error={issueTx.error} onDismiss={issueTx.reset} />
             <form onSubmit={handleIssue}>
+              <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend>Identity — recipient</legend>
               <Field
                 label="Recipient Address"
                 name="issueTo"
@@ -509,6 +602,9 @@ export default function InvoicePage() {
                 onChange={(e) => setIssueTo(e.target.value)}
                 placeholder={address ?? "G…"}
               />
+              </fieldset>
+              <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend>Economics — issuance amount</legend>
               <Field
                 label="Amount (stroops)"
                 name="issueAmount"
@@ -522,6 +618,7 @@ export default function InvoicePage() {
                 hint="Enter a whole number of stroops — the invoice token's indivisible unit. 1 stroop = 10⁻⁷ of the face-value currency. 1 token represents 1 stroop of face value."
                 error={issueAmountValidation.error ?? issueAmountSubmitError}
               />
+              </fieldset>
               <button
                 type="submit"
                 className="btn-block"

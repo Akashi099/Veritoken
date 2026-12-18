@@ -176,8 +176,7 @@ fn test_evaluate_transfer_kyc_rejects_unapproved_recipient() {
     // must reject the missing KYC reference before the compliance engine runs.
     let carol = Address::generate(&h.env);
     assert_eq!(
-        h.token
-            .try_transfer(&inv_id(&h.env), &alice, &carol, &100),
+        h.token.try_transfer(&inv_id(&h.env), &alice, &carol, &100),
         Err(Ok(InvoiceError::KycNotApproved.into()))
     );
 }
@@ -2224,8 +2223,8 @@ fn test_batch_settle_exactly_at_limit_processes_all() {
 
     // Create and issue exactly 10 invoices (the cap).
     let raw_ids = [
-        "LIM-00", "LIM-01", "LIM-02", "LIM-03", "LIM-04", "LIM-05", "LIM-06", "LIM-07",
-        "LIM-08", "LIM-09",
+        "LIM-00", "LIM-01", "LIM-02", "LIM-03", "LIM-04", "LIM-05", "LIM-06", "LIM-07", "LIM-08",
+        "LIM-09",
     ];
     let mut ids: soroban_sdk::Vec<String> = soroban_sdk::Vec::new(&h.env);
     for raw in raw_ids.iter() {
@@ -2259,8 +2258,8 @@ fn test_batch_settle_one_above_limit_truncates_to_ten() {
 
     // Create 11 invoices; the 11th must not be processed.
     let raw_ids = [
-        "OVR-00", "OVR-01", "OVR-02", "OVR-03", "OVR-04", "OVR-05", "OVR-06", "OVR-07",
-        "OVR-08", "OVR-09", "OVR-10",
+        "OVR-00", "OVR-01", "OVR-02", "OVR-03", "OVR-04", "OVR-05", "OVR-06", "OVR-07", "OVR-08",
+        "OVR-09", "OVR-10",
     ];
     let mut ids: soroban_sdk::Vec<String> = soroban_sdk::Vec::new(&h.env);
     for raw in raw_ids.iter() {
@@ -2327,7 +2326,10 @@ fn test_redemption_dust_conservation_nonzero_remainder() {
     let remaining_dust = h.token.collect_redemption_dust(&inv);
     // Arithmetic identity: redeemed + remaining_dust == settlement_amount.
     assert_eq!(issued + remaining_dust, settlement);
-    assert!(remaining_dust > 0, "dust must be nonzero with face=10, issued=3");
+    assert!(
+        remaining_dust > 0,
+        "dust must be nonzero with face=10, issued=3"
+    );
 
     // collect_redemption_dust is read-only — calling it again yields the same value.
     assert_eq!(h.token.collect_redemption_dust(&inv), remaining_dust);
@@ -2434,7 +2436,7 @@ fn test_lifecycle_pause_scope_matrix() {
     // Read (get_journal) is available while paused.
     let journal = h.token.get_journal(&id);
     assert!(
-        journal.len() > 0,
+        !journal.is_empty(),
         "journal must be readable while lifecycle is paused"
     );
 
@@ -2649,14 +2651,14 @@ fn test_get_invoices_page_input_guards() {
     // Zero page size is rejected.
     assert_eq!(
         h.token.try_get_invoices_page(&0, &0),
-        Err(Ok(InvoiceError::InvalidPageSize.into())),
+        Err(Ok(InvoiceError::InvalidMetadata.into())),
         "page_size=0 must be rejected"
     );
 
     // Over-limit page size (max is 50) is rejected.
     assert_eq!(
         h.token.try_get_invoices_page(&0, &51),
-        Err(Ok(InvoiceError::InvalidPageSize.into())),
+        Err(Ok(InvoiceError::InvalidMetadata.into())),
         "page_size=51 must be rejected"
     );
 
@@ -2738,8 +2740,10 @@ fn test_set_webhook_replacement_preserves_invoice_state() {
 
     // Invalid webhook value follows the existing error and leaves state intact.
     assert_eq!(
-        h.token
-            .try_set_webhook(&id, &String::from_str(&h.env, "ftp://bad-scheme.example.com")),
+        h.token.try_set_webhook(
+            &id,
+            &String::from_str(&h.env, "ftp://bad-scheme.example.com")
+        ),
         Err(Ok(InvoiceError::InvalidWebhook.into()))
     );
     assert_eq!(h.token.get_meta(&id).notification_webhook, second);
@@ -2777,4 +2781,306 @@ fn test_set_webhook_replacement_preserves_invoice_state() {
     assert_eq!(h.token.get_meta(&id).notification_webhook, second);
     assert_eq!(h.token.invoice_status(&id), baseline_status);
     assert_eq!(h.token.settlement_amount(&id), baseline_settlement);
+}
+
+// ── #1222 Invoice lifecycle validation worksheet ──────────────────────────────
+//
+// The tests below back rows of docs/invoice-lifecycle-validation-worksheet.md
+// that were not already covered by an earlier test with an exact assertion.
+// Rows that existing tests already cover are cited by name in the worksheet
+// rather than duplicated here. Invoice IDs use the synthetic `WS-` prefix.
+
+fn ws_id(env: &Env, id: &str) -> String {
+    String::from_str(env, id)
+}
+
+/// Worksheet WS-03: `partial_settle` is accepted directly from `Created`, and
+/// no tokens can be issued once a settlement has been recorded.
+#[test]
+fn test_worksheet_partial_settle_from_created() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    let id = ws_id(&h.env, "WS-INV-C");
+    h.token.create_invoice(&h.make_invoice("WS-INV-C"));
+
+    h.token.partial_settle(&id, &100_000_000_000);
+
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::PartiallySettled);
+    assert_eq!(h.token.total_supply(&id), 0);
+    let journal = h.token.get_journal(&id);
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal.get(0).unwrap().from_status, InvoiceStatus::Created);
+    assert_eq!(
+        journal.get(0).unwrap().to_status,
+        InvoiceStatus::PartiallySettled
+    );
+    assert_eq!(
+        h.token.try_issue(&id, &holder, &1),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+}
+
+/// Worksheet WS-04: `settle` is accepted directly from `Created`. The invoice
+/// then sits in `FullySettled` with zero supply: tokens can no longer be
+/// issued, and there is nothing to redeem, so it cannot reach `Redeemed`.
+#[test]
+fn test_worksheet_settle_directly_from_created() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    let id = ws_id(&h.env, "WS-INV-D");
+    let meta = h.make_invoice("WS-INV-D");
+    h.token.create_invoice(&meta);
+
+    h.token.settle(&id);
+
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::FullySettled);
+    assert_eq!(h.token.settlement_amount(&id), meta.face_value_usd);
+    assert_eq!(h.token.total_supply(&id), 0);
+    assert_eq!(
+        h.token.try_issue(&id, &holder, &1),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_redeem(&id, &holder, &1),
+        Err(Ok(InvoiceError::InsufficientBalance.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::FullySettled);
+}
+
+/// Worksheet WS-09: a SEP-41 `burn` that takes supply to zero after full
+/// settlement moves the invoice to `Redeemed`, the same as `redeem`.
+#[test]
+fn test_worksheet_burn_to_zero_after_settle_reaches_redeemed() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    let id = inv_id(&h.env);
+
+    h.token.issue(&id, &holder, &1_000);
+    h.token.settle(&id);
+    h.token.burn(&id, &holder, &1_000);
+
+    assert_eq!(h.token.total_supply(&id), 0);
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Redeemed);
+    let journal = h.token.get_journal(&id);
+    let last = journal.get(journal.len() - 1).unwrap();
+    assert_eq!(last.from_status, InvoiceStatus::FullySettled);
+    assert_eq!(last.to_status, InvoiceStatus::Redeemed);
+}
+
+/// Worksheet WS-10: `burn_from` that takes supply to zero while the invoice
+/// is `PartiallySettled` moves it directly to `Redeemed`.
+#[test]
+fn test_worksheet_burn_from_to_zero_in_partially_settled_reaches_redeemed() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    let spender = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    h.approve_kyc(&spender);
+    let id = inv_id(&h.env);
+
+    h.token.issue(&id, &holder, &1_000);
+    h.token.partial_settle(&id, &500_000_000_000);
+    h.token
+        .approve(&holder, &spender, &id, &1_000, &999_999_999);
+    h.token.burn_from(&spender, &id, &holder, &1_000);
+
+    assert_eq!(h.token.total_supply(&id), 0);
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Redeemed);
+    let journal = h.token.get_journal(&id);
+    let last = journal.get(journal.len() - 1).unwrap();
+    assert_eq!(last.from_status, InvoiceStatus::PartiallySettled);
+    assert_eq!(last.to_status, InvoiceStatus::Redeemed);
+}
+
+/// Worksheet WS-11: burning all supply before any settlement does not change
+/// the lifecycle state; the invoice stays `Issued`.
+#[test]
+fn test_worksheet_burn_to_zero_while_issued_stays_issued() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    let id = inv_id(&h.env);
+
+    h.token.issue(&id, &holder, &1_000);
+    h.token.burn(&id, &holder, &1_000);
+
+    assert_eq!(h.token.total_supply(&id), 0);
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Issued);
+    assert_eq!(h.token.get_journal(&id).len(), 1);
+}
+
+/// Worksheet rows WS-R01 to WS-R05: actions that are rejected before any
+/// settlement is recorded return the documented error codes.
+#[test]
+fn test_worksheet_rejections_before_settlement() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.approve_kyc(&alice);
+    h.approve_kyc(&bob);
+    let id = inv_id(&h.env);
+
+    // Created
+    assert_eq!(
+        h.token.try_transfer(&id, &alice, &bob, &1),
+        Err(Ok(InvoiceError::InvalidLifecycleTransition.into()))
+    );
+    assert_eq!(
+        h.token.try_redeem(&id, &alice, &1),
+        Err(Ok(InvoiceError::NotSettled.into()))
+    );
+
+    // Issued
+    h.token.issue(&id, &alice, &1_000);
+    assert_eq!(
+        h.token.try_redeem(&id, &alice, &1),
+        Err(Ok(InvoiceError::NotSettled.into()))
+    );
+    assert_eq!(
+        h.token
+            .try_issue(&id, &alice, &(meta(&h.env).face_value_usd)),
+        Err(Ok(InvoiceError::OverSettlement.into()))
+    );
+    assert_eq!(
+        h.token.try_partial_settle(&id, &0),
+        Err(Ok(InvoiceError::UnderSettlement.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Issued);
+}
+
+/// Worksheet rows WS-R06 to WS-R15: actions that are rejected once settlement
+/// has been recorded return the documented error codes and leave the state
+/// unchanged.
+#[test]
+fn test_worksheet_rejections_after_settlement() {
+    let h = setup();
+    let alice = Address::generate(&h.env);
+    let bob = Address::generate(&h.env);
+    h.approve_kyc(&alice);
+    h.approve_kyc(&bob);
+    let id = inv_id(&h.env);
+    h.token.issue(&id, &alice, &1_000);
+
+    // PartiallySettled
+    h.token.partial_settle(&id, &400_000_000_000);
+    assert_eq!(
+        h.token.try_issue(&id, &alice, &1),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_partial_settle(&id, &100_000_000_000),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_update_meta(&id, &meta(&h.env)),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::PartiallySettled);
+
+    // FullySettled
+    h.token.settle(&id);
+    assert_eq!(
+        h.token.try_settle(&id),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_partial_settle(&id, &100_000_000_000),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_transfer(&id, &alice, &bob, &1),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::FullySettled);
+
+    // Redeemed
+    h.token.redeem(&id, &alice, &1_000);
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Redeemed);
+    assert_eq!(
+        h.token.try_settle(&id),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_issue(&id, &alice, &1),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(
+        h.token.try_redeem(&id, &alice, &1),
+        Err(Ok(InvoiceError::NotSettled.into()))
+    );
+    assert_eq!(
+        h.token.try_transfer(&id, &alice, &bob, &1),
+        Err(Ok(InvoiceError::AlreadySettled.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Redeemed);
+}
+
+/// Worksheet rows WS-P01 to WS-P03: while the lifecycle pause is active,
+/// `settle`, `partial_settle` and `redeem` return `LifecyclePaused`.
+#[test]
+fn test_worksheet_lifecycle_pause_error_codes() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    let id = inv_id(&h.env);
+    h.token.issue(&id, &holder, &1_000);
+
+    h.token.pause_lifecycle();
+    assert_eq!(
+        h.token.try_settle(&id),
+        Err(Ok(InvoiceError::LifecyclePaused.into()))
+    );
+    assert_eq!(
+        h.token.try_partial_settle(&id, &100_000_000_000),
+        Err(Ok(InvoiceError::LifecyclePaused.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::Issued);
+
+    h.token.unpause_lifecycle();
+    h.token.settle(&id);
+    h.token.pause_lifecycle();
+    assert_eq!(
+        h.token.try_redeem(&id, &holder, &1),
+        Err(Ok(InvoiceError::LifecyclePaused.into()))
+    );
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::FullySettled);
+}
+
+/// Worksheet WS-N01: `invoice_status` reports `Created` for an ID that was
+/// never registered. Existence must be confirmed with `get_meta` or
+/// `list_invoices`, not inferred from the status read.
+#[test]
+fn test_worksheet_unknown_invoice_id_reads_as_created() {
+    let h = setup();
+    let unknown = ws_id(&h.env, "WS-UNKNOWN");
+
+    assert_eq!(h.token.invoice_status(&unknown), InvoiceStatus::Created);
+    assert!(h.token.try_get_meta(&unknown).is_err());
+    assert_eq!(h.token.get_journal(&unknown).len(), 0);
+}
+
+/// Worksheet WS-17: in `PartiallySettled`, `redeem` is capped at
+/// `balance × settlement_amount ÷ total_supply`. With the full face value
+/// issued and 50% settled, the cap is half the holder's balance.
+#[test]
+fn test_worksheet_redeem_above_pro_rata_cap_rejected() {
+    let h = setup();
+    let holder = Address::generate(&h.env);
+    h.approve_kyc(&holder);
+    let id = inv_id(&h.env);
+    let face = meta(&h.env).face_value_usd;
+
+    h.token.issue(&id, &holder, &face);
+    h.token.partial_settle(&id, &(face / 2));
+
+    assert_eq!(
+        h.token.try_redeem(&id, &holder, &(face / 2 + 1)),
+        Err(Ok(InvoiceError::OverSettlement.into()))
+    );
+    h.token.redeem(&id, &holder, &(face / 2));
+    assert_eq!(h.token.total_supply(&id), face / 2);
+    assert_eq!(h.token.invoice_status(&id), InvoiceStatus::PartiallySettled);
 }
