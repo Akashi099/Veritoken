@@ -11,7 +11,7 @@ import { recordSessionAction } from "../lib/sessionHistory";
 import type { ContractEvent } from "../types";
 
 export default function KycPage() {
-  useWallet();
+  const { address } = useWallet();
   const { addToast } = useToast();
   const [lookup, setLookup] = useState("");
   const [approveForm, setApproveForm] = useState({
@@ -150,6 +150,8 @@ export default function KycPage() {
           subtitle="Verifier only"
           style={{ marginTop: "1.25rem" }}
         >
+          <p className="muted">Verifier: {address || "Connect a wallet to identify the signer"}. The signing address must be registered as an authorized verifier. This form currently records a local session action; it does not submit an on-chain approval.</p>
+          <p className="muted">Basic (tier 0) and 365 days are starting values, not a compliance recommendation. Confirm the appropriate tier and validity under your verification policy.</p>
           <form onSubmit={handleApprove}>
             <Field
               label="Subject Address"
@@ -175,14 +177,15 @@ export default function KycPage() {
               value={approveForm.jurisdiction}
               onChange={set("jurisdiction")}
               required
-              placeholder="US, EU, NG …"
+              placeholder="US, NG …"
+              hint="No jurisdiction is preselected. Enter the code required by your deployment policy; the registry stores this text without validating a country-code standard."
             />
             <Field
               label="Validity (days)"
               type="number"
               value={approveForm.expiry_days}
               onChange={set("expiry_days")}
-              hint="Number of days from approval until this KYC record expires."
+              hint="Default: 365 days. This local form does not convert days to an on-chain expiry. The contract takes Unix seconds; 0 means no expiry and any other value must be in the future. Use no expiry only when your policy explicitly allows it."
             />
             <button
               type="submit"

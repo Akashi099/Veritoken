@@ -51,3 +51,5 @@ verify_receipt(1)                       # valid = false: no receipt at index 1
 For a read-only Python lookup with explicit missing-receipt handling, see
 [`examples/carbon_receipt.py`](examples/carbon_receipt.py) and its
 [usage instructions](examples/README.md#carbon-retirement-receipt-lookup).
+
+For the frontend issuance and retirement confirmation checklist and validation limits, see [KYC and carbon form review](kyc-carbon-form-review.md).
