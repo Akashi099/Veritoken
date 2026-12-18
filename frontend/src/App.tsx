@@ -17,6 +17,7 @@ import MarketplacePage from "./pages/MarketplacePage";                // #439
 import StatusPage from "./pages/StatusPage";                          // #458
 import DashboardPage from "./pages/DashboardPage";                    // #547
 import BatchPage from "./pages/BatchPage";
+import DraftReviewPage from "./pages/DraftReviewPage";  // #686
 import ErrorBoundary from "./components/ErrorBoundary";
 import { AdminOnly } from "./components/PermissionGate";
 import { ToastProvider } from "./lib/toast";
@@ -76,6 +77,7 @@ export default function App() {
           <Route path="/status" element={<ErrorBoundary><StatusPage /></ErrorBoundary>} />
           <Route path="/dashboard" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
           <Route path="/batch" element={<ErrorBoundary><BatchPage /></ErrorBoundary>} />
+          <Route path="/draft-review" element={<ErrorBoundary><DraftReviewPage /></ErrorBoundary>} />
         </Routes>
       </Layout>
     </ToastProvider>

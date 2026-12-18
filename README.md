@@ -206,11 +206,13 @@ The `invoice-token` contract tracks an invoice through a small set of on-chain s
 
 | State | Entered via | What happens on-chain |
 |---|---|---|
-| `Created` | `create` | Invoice metadata (face value, discount rate, due date, IPFS document anchor) is stored. No tokens exist yet. |
+| `Created` | `create_invoice` (or the constructor, for the first invoice) | Invoice metadata (face value, discount rate, due date, IPFS document anchor) is stored. No tokens exist yet. |
 | `Issued` | `issue` | Tokens are minted against the invoice. |
 | `PartiallySettled` | `partial_settle` | A partial payment is recorded against the invoice. Tokens are not moved. |
-| `FullySettled` | `settle` | The remaining payment is recorded and the invoice is fully settled. Tokens are not moved. |
-| `Redeemed` | `redeem` | Once the outstanding supply reaches zero, tokens are burned and the invoice is marked redeemed. |
+| `FullySettled` | `settle`, or `partial_settle` for the full face value | The full face value is recorded as settled. Tokens are not moved. |
+| `Redeemed` | `redeem` (or `burn` / `burn_from`) | When a settled invoice's token supply reaches zero, it is marked redeemed. |
+
+To check each transition and rejection against the contract, with the exact test that proves it, use the [invoice lifecycle validation worksheet](docs/invoice-lifecycle-validation-worksheet.md).
 
 Each action maps to a method in the [Invoice Token section of the contract API reference](docs/contract-api-reference.md), which documents the full lifecycle and method signatures. For the invoice token's role in the wider kit, see the [Contracts](#contracts) table above.
 
@@ -307,12 +309,16 @@ Veritoken/
 |---|---|
 | [docs/deployment-automation.md](docs/deployment-automation.md) | Resumable deployment, canonical manifests, and code/metadata verification |
 | [docs/mainnet-deployment.md](docs/mainnet-deployment.md) | Step-by-step mainnet deployment with production checklist |
+| [docs/contract-initialization-prerequisites.md](docs/contract-initialization-prerequisites.md) | Every constructor and `initialize` parameter, and the one-time setup before an asset contract is usable |
+| [docs/role-separation.md](docs/role-separation.md) | How issuer, admin, compliance operator, KYC verifier, pauser, and upgrader map to on-chain authority, with separation recommendations |
+| [docs/invoice-lifecycle-validation-worksheet.md](docs/invoice-lifecycle-validation-worksheet.md) | Invoice state transitions and rejections, each tied to a unit test |
+| [docs/event-name-review.md](docs/event-name-review.md) | Inventory of every contract event, and where the SDK and indexer names drift from it |
 | [docs/storage-patterns.md](docs/storage-patterns.md) | Storage tier rationale and TTL bump map for every `DataKey` |
 | [docs/incident-response.md](docs/incident-response.md) | Operational runbook: pause, key rotation, compromised verifier, upgrade |
-| [docs/emergency-pause-drill.md](docs/emergency-pause-drill.md) | Pause/unpause drill: participants, what a pause does and does not stop, evidence to retain, post-drill verification |
-| [docs/contract-error-catalog.md](docs/contract-error-catalog.md) | Every contract error code with scenario, likely cause, and recommended operator response |
-| [docs/compliance-rule-inventory-template.md](docs/compliance-rule-inventory-template.md) | Per-deployment inventory of transfer limits, holding periods, blocklists, pause state, and owner assumptions |
-| [docs/compliance-change-log-template.md](docs/compliance-change-log-template.md) | Change log template for blocklist and blocked-jurisdiction changes: requester, approver, effective time, affected addresses, rollback |
+| [docs/kyc-approval-lifecycle.md](docs/kyc-approval-lifecycle.md) | Every KYC holder state, transition, and required role, cross-referenced to contract methods and tests |
+| [docs/kyc-jurisdiction-tier-guidance.md](docs/kyc-jurisdiction-tier-guidance.md) | How to use Basic / Accredited / Institutional tiers and jurisdiction codes, and how to declare supported jurisdictions |
+| [docs/kyc-expiry-reminder-checklist.md](docs/kyc-expiry-reminder-checklist.md) | Monitoring cadence and actions before, at, and after KYC approval expiry |
+| [docs/kyc-verifier-roster-review.md](docs/kyc-verifier-roster-review.md) | Repeatable review worksheet for active, revoked, expired, and backup verifiers |
 | [docs/frontend-environment.md](docs/frontend-environment.md) | Reference for every frontend `VITE_*` variable: purpose, format, and which are required |
 | [docs/property-dividends.md](docs/property-dividends.md) | Dividend lifecycle for property tokens: holder prerequisites, distribution types, accrual, and claims |
 | [docs/glossary.md](docs/glossary.md) | Definitions of Veritoken terms: tiers, jurisdictions, verifiers, lockups, retirement receipts, dividend index |
