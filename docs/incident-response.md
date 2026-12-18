@@ -187,17 +187,39 @@ stellar contract invoke \
 
 Use this if a KYC verifier key has been compromised and may have approved fraudulent addresses.
 
-### Step 1 — Bulk-revoke all subjects approved by the verifier
+This section is the short version. The full procedure — inventory, the
+choice between bulk and selective revocation, verification, and how not to
+re-revoke restored holders — is in the
+[Verifier-Key Revocation Runbook](verifier-key-revocation.md#b-compromised-key).
 
-`revoke_all_by_verifier` processes at most the first 50 entries of the verifier's subject index per call.
+### Step 1 — Remove the verifier first
 
-> **Caution: repeat calls do not advance past entry 50.** The index is never pruned, so every call revisits the same first 50 entries. A `bulk_rvkd` event showing `revoked: 0` means nothing in those 50 is still approved. It does **not** mean every subject is revoked.
->
-> If `get_subjects_by_verifier` returns more than 50 addresses for the compromised verifier, revoke the holders at index 50 and later with `revoke_batch`, submitted by a trusted verifier (max 20 per call). The bulk call also revokes holders that another verifier has since re-approved. See [Verifier Roster Review §6](kyc-verifier-roster-review.md#6-removing-or-bulk-revoking-a-verifier) for both checks.
+Removing the verifier stops the key from approving new addresses. It does
+**not** revoke approvals the key already issued, so Step 2 is still required.
+`remove_verifier` emits no event; record the transaction hash.
 
 ```bash
 export COMPROMISED_VERIFIER=<verifier-address>
 
+stellar contract invoke \
+  --id "$KYC_ID" \
+  --source "$ADMIN_KEY" \
+  --network "$NETWORK" \
+  -- \
+  remove_verifier \
+  --caller <ADMIN_ADDRESS> \
+  --verifier "$COMPROMISED_VERIFIER"
+```
+
+### Step 2 — Revoke the verifier's approvals
+
+`revoke_all_by_verifier` still works after the verifier is removed. It processes at most the first 50 entries of the verifier's subject index per call.
+
+> **Caution: repeat calls do not advance past entry 50.** The index is never pruned, so every call revisits the same first 50 entries. A `bulk_rvkd` event showing `revoked: 0` means nothing in those 50 is still approved. It does **not** mean every subject is revoked.
+>
+> If `get_subjects_by_verifier` returns more than 50 addresses for the compromised verifier, revoke the holders at index 50 and later with `revoke_batch`, submitted by a trusted verifier (max 20 per call); see [step B4 of the runbook](verifier-key-revocation.md#b4-revoke). The bulk call also revokes holders that another verifier has since re-approved. See [Verifier Roster Review §6](kyc-verifier-roster-review.md#6-removing-or-bulk-revoking-a-verifier) for both checks.
+
+```bash
 # One call covers the first 50 index entries; repeating it does not reach further.
 stellar contract invoke \
   --id "$KYC_ID" \
@@ -221,19 +243,6 @@ stellar contract invoke \
   --limit 50
 ```
 
-### Step 2 — Remove the verifier
-
-```bash
-stellar contract invoke \
-  --id "$KYC_ID" \
-  --source "$ADMIN_KEY" \
-  --network "$NETWORK" \
-  -- \
-  remove_verifier \
-  --caller <ADMIN_ADDRESS> \
-  --verifier "$COMPROMISED_VERIFIER"
-```
-
 ### Step 3 — Pause transfers while you investigate (optional)
 
 ```bash
@@ -247,7 +256,7 @@ stellar contract invoke \
 
 ### Step 4 — Re-verify legitimate subjects
 
-Work with the verifier to identify which approvals were legitimate. Re-approve them using a trusted verifier key:
+Work with the verifier to identify which approvals were legitimate. Re-approve them using a trusted verifier key. After this step, do not call `revoke_all_by_verifier` for the compromised verifier again: restored holders are still in its index and would be revoked a second time.
 
 ```bash
 stellar contract invoke \

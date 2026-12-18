@@ -33,6 +33,9 @@ For the versioning policy that governs when each version number is bumped, see t
 - `docs/kyc-jurisdiction-tier-guidance.md` — how to use tiers 0/1/2 and jurisdiction codes, what the contract does and does not enforce, and how a deployment declares supported jurisdictions (#1209)
 - `docs/kyc-verifier-roster-review.md` — repeatable review worksheet for active, revoked, expired, and backup verifiers (#1208)
 - `docs/kyc-expiry-reminder-checklist.md` — monitoring cadence and actions before, at, and after KYC approval expiry (#1210)
+- `docs/transfer-denial-troubleshooting.md` — maps sender KYC, receiver KYC, blocklist, holding-period, and pause denials to confirming queries and operator actions; pinned by `test_denial_matrix_*` in `compliance-engine` (#1213)
+- `docs/verifier-key-revocation.md` — operator sequence for retiring or revoking a KYC verifier, covering planned retirement and compromised keys; pinned by new `kyc-registry` tests (#1211)
+- `scripts/admin/remove-verifier.sh` — backs the existing `veritoken-cli.sh kyc remove-verifier` command, which previously pointed at a missing script
 
 ### Fixed
 - `docs/mainnet-deployment.md` listed KYC tiers as `1`/`2`/`3`; corrected to `0` = Basic, `1` = Accredited, `2` = Institutional to match the contract
@@ -41,6 +44,9 @@ For the versioning policy that governs when each version number is bumped, see t
 - `scripts/admin/add-verifier.sh` passed `--admin` instead of the contract's `--caller` parameter
 - `docs/incident-response.md` §3 no longer advises looping `revoke_all_by_verifier` until `revoked: 0`; that call never advances past the first 50 index entries
 - `docs/contract-api-reference.md` KYC Registry section: `lifecycle_count` renamed to the actual `get_lifecycle_count`; added `get_kyc_state`, `get_record_opt`, `verifier_log_count`; added error codes 9–17; corrected the `KycRecord.verifier` and `KycStatus::Pending` descriptions
+- `docs/incident-response.md` §3 now removes a compromised verifier before revoking its approvals, so the key cannot approve new addresses in between
+- `docs/contract-api-reference.md` denial precedence now matches `evaluate_transfer_inner`: amount cap, holding periods, and holder cap are checked before tier policy and risk score
+- `docs/troubleshooting.md` `approve-kyc.sh` example passed `<VERIFIER_IDENTITY> <HOLDER_ADDRESS>`; corrected to the script's `<subject> <tier> <expiry> <jurisdiction>`, and fixed broken error-table anchors
 
 ---
 

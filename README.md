@@ -291,6 +291,8 @@ Veritoken/
 │   ├── rollback-and-recovery.md # Rollback procedures
 │   ├── secret-safe-deployment.md # Secret handling guidance
 │   ├── storage-patterns.md     # Storage tier reference
+│   ├── verifier-key-revocation.md # Safe verifier retirement and revocation
+│   ├── transfer-denial-troubleshooting.md # Deny reason → operator action matrix
 │   └── incident-response.md   # Operational incident runbook
 ├── scripts/
 │   ├── deploy.sh               # Build + deploy all contracts
@@ -324,6 +326,8 @@ Veritoken/
 | [docs/kyc-jurisdiction-tier-guidance.md](docs/kyc-jurisdiction-tier-guidance.md) | How to use Basic / Accredited / Institutional tiers and jurisdiction codes, and how to declare supported jurisdictions |
 | [docs/kyc-expiry-reminder-checklist.md](docs/kyc-expiry-reminder-checklist.md) | Monitoring cadence and actions before, at, and after KYC approval expiry |
 | [docs/kyc-verifier-roster-review.md](docs/kyc-verifier-roster-review.md) | Repeatable review worksheet for active, revoked, expired, and backup verifiers |
+| [docs/verifier-key-revocation.md](docs/verifier-key-revocation.md) | Retiring or revoking a KYC verifier without unexpected holder disruption |
+| [docs/transfer-denial-troubleshooting.md](docs/transfer-denial-troubleshooting.md) | Maps transfer denials (KYC, blocklist, holding period, pause) to confirming queries and operator actions |
 | [docs/frontend-environment.md](docs/frontend-environment.md) | Reference for every frontend `VITE_*` variable: purpose, format, and which are required |
 | [docs/property-dividends.md](docs/property-dividends.md) | Dividend lifecycle for property tokens: holder prerequisites, distribution types, accrual, and claims |
 | [docs/glossary.md](docs/glossary.md) | Definitions of Veritoken terms: tiers, jurisdictions, verifiers, lockups, retirement receipts, dividend index |

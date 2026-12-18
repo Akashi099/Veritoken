@@ -304,6 +304,8 @@ get_verifiers(env, start: u32, limit: u32) → Vec<Address>   // limit capped at
 ```
 Only `add_verifier` and `remove_verifier` are admin-only; the verifier listing and count queries require no authorization. Ordinary KYC write methods require verifier membership.
 
+`remove_verifier` does not revoke approvals the verifier already issued, and it emits no event. To take a verifier out of service safely, follow the [Verifier-Key Revocation Runbook](verifier-key-revocation.md).
+
 ---
 
 #### KYC operations
@@ -316,6 +318,8 @@ revoke_batch(env, verifier: Address, subjects: Vec<Address>)  // max 20
 update_tier(env, verifier: Address, subject: Address, new_tier: u32)
 revoke_all_by_verifier(env, caller: Address, verifier: Address)  // admin-only, cap 50/call
 ```
+`revoke_all_by_verifier` always scans the first 50 entries of the verifier's subject index; repeated calls do not advance to later entries. See the [Verifier-Key Revocation Runbook](verifier-key-revocation.md#how-the-registry-behaves).
+
 `approve` / `approve_batch` require the subject to have an ISO-3166-1 alpha-2 jurisdiction. `update_tier` only works on subjects whose stored status is Approved (including expired ones) and only accepts tiers 0–2. `approve` / `approve_batch` do not range-check `tier`; pass only `0`, `1`, or `2` (see [tier guidance](kyc-jurisdiction-tier-guidance.md#3-what-the-contract-enforces)). For the full state/transition table see [kyc-approval-lifecycle.md](kyc-approval-lifecycle.md#4-transitions).
 
 **`expiry` argument (zero-expiry convention).** The `expiry` parameter is stored as-is in [`KycRecord.expiry`](#kycrecord):
@@ -523,21 +527,21 @@ evaluate_transfer(env, from: Address, to: Address, amount: i128) → TransferDec
 4. `FromNotAllowlisted` / `ToNotAllowlisted` — allowlist mode active and address absent (from checked before to)
 5. KYC checks on `from` (`Missing → Expired → Revoked → Rejected → Pending`), then the same sequence on `to`
 6. Jurisdiction checks (`FromJurisdictionBlocked`, `ToJurisdictionBlocked`, `SameJurisdictionRequired`)
-7. Tier policy (`TierPolicyBlocked`, `TierFromBelowMin`, `TierToBelowMin`, `TierAmountExceeded`)
-8. Risk scoring (`RiskScoreTooHigh`)
-9. Amount cap (`AmountExceeded`)
-10. Sender holding period (`HoldingPeriodNotMet`)
-11. Recipient holding period (`RecipientHoldingPeriodExceeded`)
-12. Holder cap (`MaxHoldersReached`)
+7. Amount cap (`AmountExceeded`)
+8. Sender holding period (`HoldingPeriodNotMet`)
+9. Recipient holding period (`RecipientHoldingPeriodExceeded`)
+10. Holder cap (`MaxHoldersReached`)
+11. Tier policy (`TierPolicyBlocked`, `TierFromBelowMin`, `TierToBelowMin`, `TierAmountExceeded`)
+12. Risk scoring (`RiskScoreTooHigh`)
 
-> **Note:** This table reflects the current source order in `evaluate_transfer_inner`. If future rule additions change this ordering a version bump and a doc update will accompany the change.
+> **Note:** This table reflects the current source order in `evaluate_transfer_inner`. If future rule additions change this ordering a version bump and a doc update will accompany the change. `test_denial_matrix_precedence` in `contracts/compliance-engine/src/test.rs` pins the order for pause, blocklist, KYC, holding period, and tier policy. For operator actions per reason, see the [Transfer-Denial Troubleshooting Matrix](transfer-denial-troubleshooting.md).
 
 ---
 
 #### Holder tracking
 ```
 holder_count(env) → u32
-register_holder(env, addr: Address)   // called by asset tokens on first receive
+register_holder(env, addr: Address)   // called by asset tokens when an address receives tokens
 ```
 
 ---
