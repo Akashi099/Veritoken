@@ -9,6 +9,11 @@ import LockupStatusCard from "../components/LockupStatusCard";
 import WalletGuard from "../components/WalletGuard";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { useToast } from "../lib/toast";
+import {
+  TransactionSuccessSummary,
+  buildTxSuccessResult,
+  type TxSuccessResult,
+} from "../components/TransactionSuccessSummary";
 import type { InvoiceMeta, ContractEvent, JournalEntry } from "../types";
 
 /**
@@ -89,6 +94,12 @@ export default function InvoicePage() {
     onConfirm: () => void;
   } | null>(null);
 
+  // ── Transaction success summary (issue #686) ──────────────────────────────
+  // Set after any confirmed write; cleared when the user dismisses the panel
+  // or starts a new submission. Rendered inline above the tab content so
+  // the user sees it without scrolling.
+  const [txSuccess, setTxSuccess] = useState<TxSuccessResult | null>(null);
+
   // Action-specific text announced to screen readers while a request is pending.
   const pendingAnnouncement = issueLoading
     ? "Issuing invoice tokens, please wait."
@@ -162,8 +173,9 @@ export default function InvoicePage() {
     }
     setIssueAmountSubmitError(null);
     setIssueLoading(true);
+    setTxSuccess(null);
     try {
-      await contracts.invoice.issue(
+      const result = await contracts.invoice.issue(
         address,
         issueTo || address,
         amount,
@@ -175,6 +187,20 @@ export default function InvoicePage() {
       // input so they can fix the wallet/network problem and retry.
       setIssueAmount("");
       setIssueTo("");
+      // Show structured success summary with tx hash and next-action CTA.
+      if (result && typeof result === "object" && "hash" in result) {
+        setTxSuccess(
+          buildTxSuccessResult(
+            "Invoice tokens issued",
+            String((result as { hash: string }).hash),
+            "Invoice Token",
+            { label: "View invoice details", onClick: () => setTab("redeem") },
+            typeof (result as { retries?: number }).retries === "number"
+              ? (result as { retries: number }).retries
+              : 0,
+          ),
+        );
+      }
       await loadChainState();
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), "error");
@@ -186,10 +212,24 @@ export default function InvoicePage() {
   const handleSettle = async () => {
     if (!connected || !address || settleLoading) return;
     setSettleLoading(true);
+    setTxSuccess(null);
     try {
-      await contracts.invoice.settle(address, signTx);
+      const result = await contracts.invoice.settle(address, signTx);
       addToast("Invoice settled. Redemption is now open.", "success");
       setIsSettled(true);
+      if (result && typeof result === "object" && "hash" in result) {
+        setTxSuccess(
+          buildTxSuccessResult(
+            "Invoice settled",
+            String((result as { hash: string }).hash),
+            "Invoice Token",
+            { label: "Open redemption", onClick: () => setTab("redeem") },
+            typeof (result as { retries?: number }).retries === "number"
+              ? (result as { retries: number }).retries
+              : 0,
+          ),
+        );
+      }
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), "error");
     } finally {
@@ -211,11 +251,25 @@ export default function InvoicePage() {
     }
     setRedeemAmountSubmitError(null);
     setRedeemLoading(true);
+    setTxSuccess(null);
     try {
-      await contracts.invoice.redeem(address, amount, signTx);
+      const result = await contracts.invoice.redeem(address, amount, signTx);
       addToast("Tokens redeemed successfully.", "success");
       // Preserve input on failure; reset only after confirmed success.
       setRedeemAmount("");
+      if (result && typeof result === "object" && "hash" in result) {
+        setTxSuccess(
+          buildTxSuccessResult(
+            "Tokens redeemed",
+            String((result as { hash: string }).hash),
+            "Invoice Token",
+            { label: "Back to invoice details", onClick: () => setTab("issue") },
+            typeof (result as { retries?: number }).retries === "number"
+              ? (result as { retries: number }).retries
+              : 0,
+          ),
+        );
+      }
       await loadChainState();
     } catch (err) {
       addToast(err instanceof Error ? err.message : String(err), "error");
@@ -454,6 +508,13 @@ export default function InvoicePage() {
           </p>
         )}
       </Card>
+
+      {/* ── Transaction success summary (issue #686) ───────────────────── */}
+      <TransactionSuccessSummary
+        result={txSuccess}
+        onDismiss={() => setTxSuccess(null)}
+        explorerBase="https://stellar.expert/explorer/testnet"
+      />
 
       {/* ── Tabs ───────────────────────────────────────────────────────── */}
       <div style={styles.tabs}>
