@@ -117,6 +117,8 @@ describe("InvoicePage – issue form accessibility", () => {
       target: { value: "500" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Issue Invoice Tokens/i }));
+    expect(contracts.invoice.issue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
     await waitFor(() => {
       expect(issueMock).toHaveBeenCalledWith(ADDRESS, ADDRESS, 500n, expect.any(Function));
@@ -201,6 +203,8 @@ describe("InvoicePage – form values after submission", () => {
     fireEvent.change(recipient, { target: { value: ADDRESS } });
     fireEvent.change(amount, { target: { value: "500" } });
     fireEvent.click(screen.getByRole("button", { name: /Issue Invoice Tokens/i }));
+    expect(contracts.invoice.issue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
     expect(await screen.findByText("Network error")).toBeInTheDocument();
     expect(recipient).toHaveValue(ADDRESS);
@@ -214,6 +218,8 @@ describe("InvoicePage – form values after submission", () => {
     const amount = await screen.findByLabelText(/^Amount \(stroops\)/i);
     fireEvent.change(amount, { target: { value: "750" } });
     fireEvent.click(screen.getByRole("button", { name: /Issue Invoice Tokens/i }));
+    expect(contracts.invoice.issue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
     expect(await screen.findByText("User declined")).toBeInTheDocument();
     expect(amount).toHaveValue(750);
@@ -227,6 +233,8 @@ describe("InvoicePage – form values after submission", () => {
     fireEvent.change(recipient, { target: { value: ADDRESS } });
     fireEvent.change(amount, { target: { value: "500" } });
     fireEvent.click(screen.getByRole("button", { name: /Issue Invoice Tokens/i }));
+    expect(contracts.invoice.issue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
     await waitFor(() => expect(amount).toHaveValue(null));
     expect(recipient).toHaveValue("");
@@ -265,6 +273,7 @@ describe("InvoicePage – pending action labels", () => {
     });
     const form = screen.getByRole("button", { name: /Issue Invoice Tokens/i }).closest("form")!;
     fireEvent.submit(form);
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
     const pendingButton = await screen.findByRole("button", { name: /Issuing invoice tokens/i });
     expect(pendingButton).toBeDisabled();
@@ -286,5 +295,28 @@ describe("InvoicePage – pending action labels", () => {
       "false",
     );
     expect(screen.getByTestId("invoice-pending-status")).toHaveTextContent("");
+  });
+});
+
+describe("InvoicePage – issuance preview", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows the default recipient and exact amount; cancel preserves input without issuing", async () => {
+    renderInvoicePage();
+    await screen.findByText("INV-001");
+    const amount = screen.getByLabelText(/^Amount \(stroops\)/i);
+    fireEvent.change(amount, { target: { value: "500123" } });
+    fireEvent.submit(amount.closest("form")!);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(ADDRESS);
+    expect(dialog).toHaveTextContent("500123");
+    expect(dialog).toHaveTextContent("INV-001");
+    expect(dialog).toHaveTextContent("Not provided");
+    expect(dialog.querySelectorAll("input")).toHaveLength(0);
+    expect(contracts.invoice.issue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect((amount as HTMLInputElement).value).toBe("500123");
+    expect(contracts.invoice.issue).not.toHaveBeenCalled();
   });
 });
