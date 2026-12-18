@@ -217,7 +217,7 @@ The `invoice-token` contract tracks an invoice through a small set of on-chain s
 | `FullySettled` | `settle`, or `partial_settle` for the full face value | The full face value is recorded as settled. Tokens are not moved. |
 | `Redeemed` | `redeem` (or `burn` / `burn_from`) | When a settled invoice's token supply reaches zero, it is marked redeemed. |
 
-To check each transition and rejection against the contract, with the exact test that proves it, use the [invoice lifecycle validation worksheet](docs/invoice-lifecycle-validation-worksheet.md).
+To check each transition and rejection against the contract, with the exact test that proves it, use the [invoice lifecycle validation worksheet](docs/invoice-lifecycle-validation-worksheet.md). To verify that all `InvoiceMeta` fields meet the minimum standards before creating or updating an invoice, use the [invoice metadata quality checklist](docs/invoice-metadata-quality-checklist.md). For the off-chain records that must support a `settle` or `partial_settle` call, see [invoice settlement evidence expectations](docs/invoice-settlement-evidence-expectations.md).
 
 Each action maps to a method in the [Invoice Token section of the contract API reference](docs/contract-api-reference.md), which documents the full lifecycle and method signatures. For the invoice token's role in the wider kit, see the [Contracts](#contracts) table above.
 
@@ -326,6 +326,10 @@ Veritoken/
 | [docs/kyc-verifier-roster-review.md](docs/kyc-verifier-roster-review.md) | Repeatable review worksheet for active, revoked, expired, and backup verifiers |
 | [docs/frontend-environment.md](docs/frontend-environment.md) | Reference for every frontend `VITE_*` variable: purpose, format, and which are required |
 | [docs/property-dividends.md](docs/property-dividends.md) | Dividend lifecycle for property tokens: holder prerequisites, distribution types, accrual, and claims |
+| [docs/invoice-metadata-quality-checklist.md](docs/invoice-metadata-quality-checklist.md) | Field-by-field checklist for `InvoiceMeta` before `create_invoice` or `update_meta`: face value units, discount rate, due date, currency, IPFS hash, fee fields, and webhook |
+| [docs/invoice-settlement-evidence-expectations.md](docs/invoice-settlement-evidence-expectations.md) | Off-chain records required to support partial and full settlement entries: payment confirmation, reconciliation, redemption caps, batch settlement, and dust |
+| [docs/property-dividend-distribution-rehearsal-guide.md](docs/property-dividend-distribution-rehearsal-guide.md) | End-to-end rehearsal guide for a test distribution: preflight, snapshot, deposit, entitlement verification, holder claims, and reconciliation |
+| [docs/property-holder-export-reconciliation-checklist.md](docs/property-holder-export-reconciliation-checklist.md) | Repeatable process for comparing on-chain share balances and dividend entitlements with the off-chain dividend ledger |
 | [docs/glossary.md](docs/glossary.md) | Definitions of Veritoken terms: tiers, jurisdictions, verifiers, lockups, retirement receipts, dividend index |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common problems and fixes for contributors and operators |
 | [docs/examples/](docs/examples/) | Language-specific integration examples (Python, JavaScript) |
