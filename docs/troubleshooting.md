@@ -418,7 +418,7 @@ stellar contract invoke \
   --id "$VITE_KYC_REGISTRY_ID" \
   -- approve \
   --verifier "$(stellar keys address <VERIFIER_IDENTITY>)" \
-  --addr "<HOLDER_ADDRESS>" \
+  --subject "<HOLDER_ADDRESS>" \
   --tier 1 \
   --expiry 0 \
   --jurisdiction "US"
@@ -474,7 +474,7 @@ stellar contract invoke \
   --id "$VITE_KYC_REGISTRY_ID" \
   -- approve \
   --verifier "$(stellar keys address <VERIFIER_IDENTITY>)" \
-  --addr "<HOLDER_ADDRESS>" \
+  --subject "<HOLDER_ADDRESS>" \
   --tier 1 \
   --expiry 0 \
   --jurisdiction "US"
