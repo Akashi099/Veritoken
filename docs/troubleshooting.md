@@ -18,6 +18,8 @@ concrete fix.
 7. [Reading Contract Error Messages](#7-reading-contract-error-messages)
 8. [Frontend and Wallet](#8-frontend-and-wallet)
 9. [CI Failures](#9-ci-failures)
+10. [Client Factory Troubleshooting](#10-client-factory-troubleshooting)
+11. [Contract-ID Rotation](#11-contract-id-rotation)
 
 ---
 
@@ -700,6 +702,286 @@ npm install
 git add package.json package-lock.json
 git commit -m "chore: update frontend dependencies"
 ```
+
+---
+
+## 10. Client Factory Troubleshooting
+
+The SDK client factory lives in [`sdk/src/factory.ts`](../sdk/src/factory.ts)
+and resolves network configuration through
+[`sdk/src/network.ts`](../sdk/src/network.ts). See
+[`sdk/README.md`](../sdk/README.md) for the public API and
+[`docs/examples/README.md`](./examples/README.md) for runnable examples.
+
+All examples below use synthetic contract IDs (`C...` placeholders) and
+synthetic keys. Never paste real secrets, seed phrases, or production IDs into
+issues or logs.
+
+### Missing contract IDs
+
+**Symptom**
+- `ClientFactory.get(...)` throws an error such as
+  `Missing contract ID for "kyc"` / `Contract ID for "rwa" is not configured`.
+- `createClients(...)` resolves but one or more returned clients are
+  `undefined` (or the factory reports an incomplete client map).
+
+**Likely cause**
+One or more required contract IDs are absent from the resolved config. The
+factory reads IDs from the network config (`deployment/config.<network>.json`)
+and/or the corresponding `VITE_*_ID` environment variables. A typo in the key
+name, a missing `.env` entry, or a config file for the wrong network all
+produce this symptom.
+
+**Diagnose**
+```bash
+# 1. Confirm which network the factory resolves
+node -e "const n=require('./sdk/src/network.ts'); console.log(n)" 2>/dev/null || true
+
+# 2. Check the deployment config for the active network
+cat deployment/config.testnet.json
+
+# 3. Check the frontend env file (synthetic values shown)
+grep -E '^VITE_[A-Z_]+_ID=' frontend/.env
+
+# 4. List the keys the factory expects
+grep -nE 'CONTRACT_IDS|contractIds|_ID' sdk/src/factory.ts
+```
+
+**Fix**
+1. Add the missing key to `deployment/config.testnet.json` (or the matching
+   `config.<network>.json`) using a valid `C...` contract ID.
+2. Mirror the value in `frontend/.env` as `VITE_<NAME>_ID=C...` if the
+   frontend consumes it.
+3. Restart the dev server — Vite does not hot-reload `.env`.
+4. Re-run the factory smoke check:
+```bash
+cd sdk && npm run build && node -e "const {createClients}=require('./dist'); console.log(Object.keys(createClients()))"
+```
+
+If `createClients()` still returns `undefined` entries, print the resolved
+config and compare key names against `sdk/src/factory.ts` — a mismatch in
+casing (e.g. `rwaToken` vs `rwa_token`) is the usual culprit.
+
+---
+
+### Wrong network
+
+**Symptom**
+- `InvalidNetworkConfigError` is thrown when constructing or using a client.
+- Transactions fail with a network passphrase mismatch, or the SDK talks to
+  testnet while the frontend points at mainnet (or vice versa).
+- `stellar contract invoke` succeeds but the SDK call fails with
+  `tx_bad_auth` / `network mismatch`.
+
+**Likely cause**
+The network name, RPC URL, and network passphrase are inconsistent, or an
+environment variable overrides the config file unexpectedly. `sdk/src/network.ts`
+validates that the network name maps to the expected passphrase and RPC URL;
+any mismatch raises `InvalidNetworkConfigError`.
+
+**Diagnose**
+```bash
+# Show the effective network settings the SDK will use
+grep -nE 'STELLAR_NETWORK|STELLAR_RPC_URL|NETWORK_PASSPHRASE|VITE_NETWORK' \
+  sdk/src/network.ts frontend/.env deployment/config.testnet.json 2>/dev/null
+
+# Confirm the passphrase for the network you intend to use
+# testnet:  "Test SDF Network ; September 2015"
+# mainnet:  "Public Global Stellar Network ; September 2015"
+```
+
+**Env var precedence (as implemented in `sdk/src/network.ts`)**
+1. Explicit options passed to the factory call.
+2. Process environment variables (`STELLAR_NETWORK`, `STELLAR_RPC_URL`,
+   `NETWORK_PASSPHRASE`).
+3. The selected `deployment/config.<network>.json` file.
+4. Built-in defaults for the named network.
+
+If an env var is set in your shell it silently wins over the config file —
+check `env | grep -E 'STELLAR_|NETWORK_'` before debugging further.
+
+**Fix**
+- Set `STELLAR_NETWORK=testnet` (or `mainnet`) consistently in your shell,
+  `.env`, and CI.
+- Do not mix a testnet RPC URL with a mainnet passphrase; both must match the
+  named network.
+- Restart the dev server and any long-running Node processes after changing
+  network env vars.
+
+---
+
+### Peer dependency mismatches
+
+**Symptom**
+- `npm install` warns about unmet peer dependencies for
+  `@stellar/stellar-sdk`.
+- `npm run build` in `sdk/` or `frontend/` fails with type errors or
+  `Cannot find module '@stellar/stellar-sdk'`.
+- The SDK and frontend resolve different `@stellar/stellar-sdk` versions at
+  runtime, producing subtle serialization errors.
+
+**Likely cause**
+The workspace packages (`sdk/`, `frontend/`) declare different
+`@stellar/stellar-sdk` version ranges, or `node_modules` is stale after a
+version bump.
+
+**Diagnose**
+```bash
+# Compare declared versions across the workspace
+grep -n '"@stellar/stellar-sdk"' package.json sdk/package.json frontend/package.json
+
+# Show what is actually installed
+npm ls @stellar/stellar-sdk
+```
+
+**Fix**
+1. Align the `@stellar/stellar-sdk` range in `sdk/package.json` and
+   `frontend/package.json` with the root `package.json`.
+2. Reinstall from the lockfile:
+```bash
+npm ci
+```
+3. Rebuild the SDK so the frontend consumes the updated build:
+```bash
+npm run build:sdk
+```
+4. Re-run the frontend build to confirm the mismatch is gone:
+```bash
+cd frontend && npm run build
+```
+
+Do not pin different major versions in `sdk/` and `frontend/`; the workspace
+expects a single resolved `@stellar/stellar-sdk` version.
+
+---
+
+### Stale clients
+
+**Symptom**
+- A client keeps using an old contract ID or old network settings after you
+  edited `deployment/config.*.json` or `.env`.
+- Changes to contract IDs are not reflected until a full process restart, or
+  never appear in a long-running dev server.
+
+**Likely cause**
+Client instances created by `ClientFactory` / `createClients` capture the
+resolved config at construction time. Reusing a cached instance after a config
+change keeps the old IDs, RPC URL, and passphrase.
+
+**Fix**
+- Recreate clients after any config change instead of caching them across
+  reloads:
+```ts
+// Synthetic example — recreate on config change
+const clients = createClients({ network: "testnet" });
+// ...after editing deployment/config.testnet.json or .env:
+const freshClients = createClients({ network: "testnet" });
+```
+- In the frontend, restart the Vite dev server after editing `.env`; Vite does
+  not hot-reload environment files.
+- In long-running Node scripts, re-read the config and rebuild the factory
+  rather than holding a module-level client reference.
+- If you suspect a cached instance, log the resolved contract IDs at startup
+  and compare them with `deployment/config.<network>.json`.
+
+---
+
+## 11. Contract-ID Rotation
+
+Use this procedure when a contract is redeployed and its ID changes (for
+example after a fresh testnet deployment or a mainnet upgrade). The goal is to
+update every reference and confirm no stale IDs remain.
+
+All IDs below are synthetic (`C...` placeholders). Replace them with the IDs
+from your own deployment manifest.
+
+### Step 1 — Record the old and new IDs
+
+```bash
+# Old IDs currently referenced (synthetic)
+OLD_KYC_ID=CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+# New IDs from the deployment manifest (synthetic)
+NEW_KYC_ID=CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+```
+
+Keep a note of both so you can grep for leftovers in Step 5.
+
+### Step 2 — Update the deployment config
+
+Edit the network config file for the affected network:
+
+- Testnet: `deployment/config.testnet.json`
+- Mainnet: `deployment/config.mainnet.example.json` (copy to your own
+  untracked `config.mainnet.json` for real deployments; never commit real
+  mainnet IDs or secrets)
+
+Replace each old `C...` value with the new one. Confirm the JSON is valid:
+
+```bash
+node -e "JSON.parse(require('fs').readFileSync('deployment/config.testnet.json','utf8')); console.log('valid JSON')"
+```
+
+### Step 3 — Update environment variables
+
+Update the `VITE_*_ID` variables in `frontend/.env` (and any CI or deployment
+environment that sets them):
+
+```bash
+# Synthetic example
+VITE_KYC_REGISTRY_ID=CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+VITE_COMPLIANCE_ENGINE_ID=CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+```
+
+Restart the dev server after editing `.env`.
+
+### Step 4 — Update SDK configuration
+
+If the SDK is configured through a local config file or environment variables
+(see `sdk/src/network.ts` and `sdk/README.md`), update those values to match
+Step 2. Rebuild the SDK so consumers pick up the change:
+
+```bash
+npm run build:sdk
+```
+
+### Step 5 — Verify no stale references remain
+
+```bash
+# Search the repository for the old IDs (synthetic example)
+grep -rn "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" \
+  --exclude-dir=node_modules --exclude-dir=target --exclude-dir=.git .
+
+# Confirm the new IDs are present where expected
+grep -rn "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" \
+  deployment/ frontend/.env sdk/ 2>/dev/null
+```
+
+Run the repository's artifact and config checks where applicable:
+
+```bash
+WASM_DIR=target/wasm32v1-none/release bash scripts/verify-artifacts.sh
+```
+
+Any remaining match for the old ID must be either updated or explicitly
+justified (for example, a historical changelog entry).
+
+### Step 6 — Record validation evidence
+
+Record the exact commands you ran and their results in the pull request or
+issue, including any environment limits. Example record:
+
+```
+Validation (local, testnet config only — no network calls exercised):
+- node -e "JSON.parse(...config.testnet.json...)" -> valid JSON
+- grep for old ID CAAAA... -> 0 matches
+- grep for new ID CBBBB... -> matches in deployment/, frontend/.env, sdk/
+- npm run build:sdk -> success
+- WASM_DIR=target/wasm32v1-none/release bash scripts/verify-artifacts.sh -> success
+Environment limit: mainnet config not exercised; no live RPC calls made.
+```
+
+Do not mark network-dependent behavior (live RPC calls, on-chain verification)
+as verified unless it was actually exercised.
 
 ---
 
