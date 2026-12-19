@@ -189,6 +189,39 @@ RPC endpoint is unreachable, the contract ID is wrong, or simulation fails,
 the script prints `KYC status could not be read …` and exits `1`. Treat that
 as "status unknown", never as "not approved".
 
+## Mainnet read-only setup (TypeScript)
+
+[`mainnet_readonly_example.ts`](mainnet_readonly_example.ts) queries public
+contract state on Stellar mainnet without signing anything. It needs no wallet
+secret, seed phrase, funded source account, or transaction submission — only
+contract IDs and a read-only RPC endpoint — so it is safe to run against
+mainnet for inspection and smoke checks. From the repository root:
+
+```bash
+npm install          # links the sdk workspace as @veritoken/sdk
+npm run build:sdk    # the example imports the built sdk/dist
+
+export STELLAR_NETWORK=mainnet
+export VERITOKEN_RPC_URL=https://soroban-rpc.mainnet.stellar.gateway.fm  # placeholder: your mainnet RPC endpoint
+export VITE_KYC_REGISTRY_ID=C...      # placeholder: your kyc-registry contract ID
+export VITE_COMPLIANCE_ENGINE_ID=C... # placeholder: your compliance-engine contract ID
+export KYC_SUBJECT_ADDRESS=G...       # placeholder: the address to check
+npx tsx docs/examples/mainnet_readonly_example.ts
+```
+
+The example resolves the network through the SDK's `resolveNetworkConfig`, so
+the usual `VERITOKEN_NETWORK` / `STELLAR_NETWORK` and `VERITOKEN_RPC_URL` /
+`SOROBAN_RPC_URL` variables apply. See the
+[SDK network configuration](../../sdk/README.md#network-configuration) for
+mainnet RPC details and defaults.
+
+Network limitations: mainnet reads depend on a reachable public RPC endpoint
+and on the contract IDs being deployed on mainnet. The example only simulates
+read calls; it does not verify that a contract is audited, that an address is
+eligible for any workflow, or that on-chain state is current beyond the RPC
+response. If the RPC endpoint is unreachable or simulation fails, the script
+exits non-zero and reports the error rather than returning a default value.
+
 ## Carbon retirement receipt lookup
 
 Install the same Python dependency as the other Python example: `stellar-sdk>=10.0.0`.
