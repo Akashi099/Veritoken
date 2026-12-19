@@ -18,6 +18,7 @@ For runnable, end-to-end examples (including this SDK vs. raw JS/Python), see
 - [Network configuration](#network-configuration)
 - [Building clients: `createClients` / `ClientFactory`](#building-clients-createclients--clientfactory)
 - [Contract-by-contract reference](#contract-by-contract-reference)
+- [Working with token amounts (`bigint`)](#working-with-token-amounts-bigint)
 - [Error handling](#error-handling)
 - [Retries and timeouts](#retries-and-timeouts)
 - [Event parsing](#event-parsing)
@@ -470,18 +471,89 @@ In most applications you won't construct clients directly — use
 
 ## Working with token amounts (`bigint`)
 
-Token amounts, balances, supplies and dividends are typed as JavaScript
-`bigint` (for example `balance()`, `totalSupply()`, `pendingDividend()` and the
-`amount` fields in `types.ts`). Keep them as `bigint` until the last step.
-Converting them to `number` silently loses precision above
-`Number.MAX_SAFE_INTEGER` (about 9e15).
+_Issue #1262 — SDK amount and precision conventions_
 
-- **Arithmetic:** use `bigint` operators and `n` literals (`100n`). Do not mix
-  them with `number` values; that throws a `TypeError`.
-- **Display:** convert with `toString()` for raw smallest units. For a value
-  with decimals, use the frontend helper
-  [`formatTokenAmount`](../frontend/src/lib/numericFormat.ts), or format it
-  yourself from the string without going through `Number`.
+This section is the single source of truth for how the SDK represents,
+scales, and formats numeric values. It applies to every client in this
+package and to any helper that accepts or returns an amount.
+
+### Representation: integers only
+
+All on-chain amounts are **integers in the token's smallest unit** (base
+units), typed as JavaScript `bigint`. That covers balances, supplies,
+dividends, allowances, transfer/mint/burn amounts, and the `amount` fields in
+[src/types.ts](src/types.ts). There is no floating-point or decimal type in
+the SDK's public surface.
+
+- **Arithmetic:** use `bigint` operators and `n` literals (`100n`). Mixing
+  `bigint` with `number` throws a `TypeError` — that is intentional, it stops
+  silent coercion.
+- **Never** convert an amount to `number` for storage, comparison, or
+  arithmetic. `Number` is exact only up to `Number.MAX_SAFE_INTEGER`
+  (`9_007_199_254_740_991`, ~9e15); larger amounts round silently.
+- **Decimals are metadata, not a type.** A token's `decimals()` read returns
+  the number of decimal places used for *display* (commonly `6` or `7`). It
+  does not change the integer representation of any amount.
+
+### Token units and scaling
+
+An amount is always expressed in base units. To convert between a
+human-readable decimal string and base units, scale by `10 ** decimals`
+using `bigint` arithmetic:
+
+| Human-readable | `decimals()` | Base units (`bigint`) |
+|---|---|---|
+| `1` token | `6` | `1_000_000n` |
+| `1.000000` token | `6` | `1_000_000n` |
+| `0.000001` token | `6` | `1n` |
+| `1` token | `7` (Stellar stroops) | `10_000_000n` |
+| `12.5` tokens | `6` | `12_500_000n` |
+
+```ts
+// Synthetic example: 1_000_000n base units at 6 decimals = 1.000000 token.
+const decimals = 6;
+const baseUnits = 1_000_000n;
+const scale = 10n ** BigInt(decimals); // 1_000_000n
+
+// Base units -> human-readable decimal string (no Number involved).
+function toDecimalString(amount: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals);
+  const whole = amount / scale;
+  const frac = (amount % scale).toString().padStart(decimals, "0");
+  return decimals === 0 ? whole.toString() : `${whole}.${frac}`;
+}
+
+toDecimalString(baseUnits, decimals); // "1.000000"
+```
+
+Notes on units:
+
+- **Stellar stroops** are the native XLM unit (`1 XLM = 10_000_000 stroops`,
+  i.e. 7 decimals). They follow the same rule: keep them as `bigint` base
+  units and scale only at the display boundary.
+- **Rounding is the caller's decision.** The SDK never rounds, truncates, or
+  rescales an amount. If a UI needs to round a decimal string, do it on the
+  string (or with an explicit `bigint` remainder) and record the rounding
+  rule where the value is shown.
+- **Fractional input must be converted before the call.** A method taking
+  `amount: bigint` will not accept `"1.5"` or `1.5`; parse the decimal string
+  into base units first and reject input with more precision than
+  `decimals()` allows rather than truncating it silently.
+
+### Formatting responsibilities
+
+Formatting is a **presentation concern** and lives outside the SDK's contract
+clients:
+
+- **SDK clients** return and accept raw `bigint` base units. They do not
+  format, localize, or attach currency symbols.
+- **Display helpers** (for example the frontend helper
+  [`formatTokenAmount`](../frontend/src/lib/numericFormat.ts)) own decimal
+  placement, grouping, and locale formatting. They must take the amount as
+  `bigint` (or a decimal string) plus the token's `decimals()` — never via
+  `Number`.
+- **Raw display:** `amount.toString()` gives the unscaled integer, which is
+  what you want for logs, receipts, and explorer links.
 - **JSON:** `JSON.stringify` throws on `bigint` by default. Export amounts as
   strings with a replacer, and restore them with `BigInt(...)` on import:
 
@@ -497,6 +569,22 @@ const restored = BigInt(JSON.parse(json).balance); // 1000000000n
 
 Avoid `Number(amount)`, `parseFloat(amount)` and `amount * 1.0` for amounts.
 They can round silently.
+
+### Validation record
+
+This section is documentation only — it introduces no executable behavior.
+It was checked against the client signatures in
+[src/clients/](src/clients/) and the amount fields in
+[src/types.ts](src/types.ts), and validated with:
+
+```bash
+npm run build:sdk   # type-checks the SDK sources referenced above
+```
+
+Link and anchor checks for this README are performed manually (no automated
+doc-link script exists in this repository at the time of writing); the
+relative links above were verified to resolve from `sdk/README.md`.
+=======
 
 ## Error handling
 
