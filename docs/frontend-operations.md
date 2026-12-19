@@ -138,7 +138,77 @@ Operational, Degraded, Misconfigured and Unreachable.
 Sources: [Status page](../frontend/src/pages/StatusPage.tsx) and
 [probe definitions and status aggregation](../frontend/src/lib/deploymentHealth.ts).
 
+## Keyboard and screen-reader smoke checklist (#1256)
+
+Owner for review: frontend maintainers, with accessibility review from a
+contributor who uses a screen reader. This checklist is a manual smoke
+procedure for the checked-in frontend. It records expected focus order and
+ARIA behavior from source inspection; it does not claim that any page has been
+audited against WCAG or tested with a specific assistive technology. Run it on
+a disposable local/test deployment with synthetic identities and no real
+funds. Do not record a step as passed unless it was actually exercised.
+
+### Shared behaviors to verify on every page
+
+| Component | Expected keyboard behavior | Expected ARIA / announcement behavior |
+| --- | --- | --- |
+| Route change (`App.tsx` routes) | After navigating, focus should move to the page heading or main content region rather than remaining on the clicked nav link; `Tab` should then reach the first interactive control in DOM order. | The page heading should be the first heading in the accessibility tree; the nav landmark should be distinguishable from `main`. |
+| `ConfirmDialog` | Focus moves into the dialog on open and is trapped inside it; `Tab`/`Shift+Tab` cycle through the dialog controls; `Escape` closes it; focus returns to the trigger on close. | Dialog has `role="dialog"` and an accessible name; the description is associated with the dialog. Confirm and cancel buttons have distinct names. |
+| `WalletSelectorModal` | Opening the modal moves focus into it; `Tab` cycles within the modal; `Escape` closes it; focus returns to the wallet button. | Modal exposes a dialog role and accessible name; the selected wallet state is conveyed by more than color alone. |
+| `NotificationCenter` | The trigger is reachable by keyboard and opens the panel; `Escape` closes the panel; focus returns to the trigger. | The trigger has an accessible name and exposes expanded state; new notifications are announced through a live region rather than only a visual badge. |
+| `TxStatusBanner` | The banner is not a focus trap; any dismiss or retry control is reachable by `Tab`. | Status changes (pending, success, failure) are announced via a live region with `aria-live`/`role="status"` or `role="alert"` as implemented; the message text alone conveys the outcome. |
+| `ContractForm` | Field order follows visual order; invalid submit moves focus to the first invalid field or its error summary; error text is reachable and associated with the field. | Each input has a label; errors use `aria-invalid` and `aria-describedby` pointing at the error message; the error summary is announced. |
+| `InvoicePortfolioTable` | Table headers and row actions are reachable by keyboard; row action buttons have unique accessible names that include the row context. | Table uses real table semantics with header cells; sortable headers expose sort state; row actions are not icon-only without an accessible name. |
+
+### Per-page smoke steps
+
+Routes below are taken from `frontend/src/App.tsx`. Confirm the route list
+against that file before running; if a route was added or renamed, update this
+table in the same change.
+
+| Page / route | Primary navigation | Dialogs | Form errors | Table actions | Status announcements |
+| --- | --- | --- | --- | --- | --- |
+| Landing / home | `Tab` from the top reaches the primary nav, then the main call to action; the skip link (if present) moves focus past the nav. | None expected. | None expected. | None expected. | None expected. |
+| Marketplace | Nav to Marketplace; heading receives focus; readiness filters are reachable and their selected state is announced. | None expected; listing cards are read-only. | None expected. | None expected. | Readiness badge text is readable without color; refresh failure retains earlier listings and is announced. |
+| Compliance config I/O | Nav to the page; file input is reachable and has a label; preview region follows the input in focus order. | “Review for … (no transaction)” opens `ConfirmDialog`; verify focus trap, `Escape`, and focus return. | Malformed JSON, unsupported version, missing rule keys, and malformed tier entries produce a parser error that is announced and associated with the input; no preview is shown. | None expected. | Confirm shows a toast/announcement; verify the message states no transaction was sent. |
+| Admin | Nav to Admin; rule form fields follow visual order. | Pause, unpause, immediate save, propose, and activate each open `ConfirmDialog`; verify focus trap, `Escape`, and focus return for each. | Submit with invalid or missing rule values; focus moves to the first invalid field and the error is announced. | Blocklist list shows at most the first 50 entries; verify the limit is stated in text, not only implied. | Transaction pending/success/failure is announced via `TxStatusBanner`; cancellation before signing is not announced as success. |
+| Status | Nav to Status; each probe result is readable as text, not color alone. | None expected. | None expected. | None expected. | Initial checking, refresh success, and refresh failure with and without an earlier report are each announced; a retained report is identified as earlier evidence. |
+| Invoice portfolio | Nav to the page; table is reachable and headers are announced. | Row actions that open a dialog use `ConfirmDialog`; verify focus trap, `Escape`, and focus return. | Any inline form errors follow the `ContractForm` expectations above. | Row action buttons have unique accessible names including row context; sortable headers expose sort state. | Action outcomes are announced via `TxStatusBanner` or a live region; verify the message names the affected row. |
+
+### Manual screen-reader notes
+
+- Test with at least one desktop screen reader (for example NVDA with Firefox
+  or VoiceOver with Safari) and record the exact browser, screen reader, and
+  version used. Do not generalize results across combinations that were not
+  run.
+- Verify that live-region announcements are not duplicated or cut off, and that
+  rapid successive status changes (pending then success) are both announced.
+- Verify that dialog open and close do not leave focus on a hidden element and
+  that background content is not reachable while a modal is open.
+- Verify that table navigation reads header context for each cell and that row
+  action names are distinguishable when read out of visual context.
+- Verify that error messages are announced when they appear, not only when the
+  field is refocused.
+- Record any behavior that depends on the browser or screen reader rather than
+  claiming it is universal.
+
+### Validation record for this checklist
+
+Performed: static source inspection of `frontend/src/App.tsx` routes and the
+shared components listed above to derive the expected focus order and ARIA
+behavior. Procedure: read each component's markup and handlers; map each route
+to the components it renders; compare expected behavior against the component
+source. No npm, build, lint, test, browser, screen reader, wallet, or network
+validation was run as part of this edit. No page is claimed to have passed this
+checklist; all rows remain pending manual execution.
+
+Environment limits: results depend on the browser, screen reader, operating
+system, and deployment configuration used. Network-dependent behavior (RPC
+reads, transaction submission, wallet prompts) must be exercised separately on
+a disposable test deployment and is not verified by this document.
+
 ## Validation record and review procedure
+=======
 
 Performed: static source inspection on 2026-12-18 of the linked pages, helper
 functions, dialog, role store, and contract entry points. Procedure: trace each

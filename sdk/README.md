@@ -15,6 +15,8 @@ For runnable, end-to-end examples (including this SDK vs. raw JS/Python), see
 
 - [Install](#install)
 - [Getting started](#getting-started)
+- [Quickstart data flow](#quickstart-data-flow)
+- [Public SDK method index](#public-sdk-method-index)
 - [Network configuration](#network-configuration)
 - [Building clients: `createClients` / `ClientFactory`](#building-clients-createclients--clientfactory)
 - [Contract-by-contract reference](#contract-by-contract-reference)
@@ -78,6 +80,64 @@ sign (via your `signTx`) → submit → poll for confirmation. You get back the
 confirmed `GetSuccessfulTransactionResponse`, or the call throws. See
 [Retries and timeouts](#retries-and-timeouts) for which stages are retried and
 how long confirmation can take.
+
+### Quickstart data flow
+
+The diagram below shows the sequence from configuration to result handling.
+Names match the SDK source: `resolveNetworkConfig` / `createServer`
+([src/network.ts](src/network.ts)), `createClients` / `ClientFactory`
+([src/factory.ts](src/factory.ts)), `BaseContractClient.read()` / `.write()`
+([src/clients/base.ts](src/clients/base.ts)), and the transaction pipeline in
+[src/transaction.ts](src/transaction.ts) (re-exported from
+[src/index.ts](src/index.ts)). All values are synthetic placeholders.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as Your app
+    participant Cfg as resolveNetworkConfig / createServer
+    participant Fac as createClients / ClientFactory
+    participant Client as Contract client (e.g. RwaTokenClient)
+    participant RPC as Soroban RPC
+    participant Wallet as signTx callback
+
+    App->>Cfg: network: "testnet" (+ optional rpcUrl / networkPassphrase)
+    Cfg-->>App: NetworkConfig { network, rpcUrl, networkPassphrase, allowHttp }
+    App->>Fac: createClients({ network, contractIds })
+    Fac-->>App: { kycRegistry, rwaToken, ... } (unconfigured keys are undefined)
+
+    Note over App,RPC: Read path — no wallet
+    App->>Client: rwaToken.balance(address)
+    Client->>RPC: simulateTransaction (dummy source account)
+    RPC-->>Client: simulation result (XDR)
+    Client-->>App: decoded value (bigint)
+
+    Note over App,RPC: Write path — wallet required
+    App->>Client: rwaToken.transfer(from, to, 100n, signTx)
+    Client->>RPC: getAccount (sequence number)
+    Client->>RPC: simulateTransaction
+    RPC-->>Client: simulation result
+    Client->>Wallet: signTx(assembled XDR)
+    Wallet-->>Client: signed XDR
+    Client->>RPC: sendTransaction
+    RPC-->>Client: txHash
+    loop poll until SUCCESS / timeout
+        Client->>RPC: getTransaction(txHash)
+        RPC-->>Client: status
+    end
+    Client-->>App: GetSuccessfulTransactionResponse
+
+    Note over App: Result handling
+    App->>App: success → use response; failure → formatContractError / TxError subclass
+```
+
+The same flow is exercised end-to-end in
+[docs/examples/sdk_client_factory_example.ts](../docs/examples/sdk_client_factory_example.ts)
+(client creation and reads) and
+[docs/examples/sdk_health_check_example.ts](../docs/examples/sdk_health_check_example.ts)
+(read-only status checks). Error branches are covered in
+[Retries and timeouts](#retries-and-timeouts) and
+[Error handling](#error-handling).
 
 ### Using a custom RPC endpoint
 
@@ -441,6 +501,189 @@ in the parameter list, the method is a read.
 | `transfer(fromAddress, to, amount, signTx)` | **Yes** | Sender-signed |
 | `retire(retireeAddress, amount, beneficiary, reason, signTx)` | **Yes** | Holder-signed; returns `RetirementReceipt` |
 | `updateMeta(adminAddress, meta, signTx)` | **Yes** | Admin-signed |
+
+### Public SDK method index
+
+Every public method on the six client classes, mapped to its contract, its
+purpose, and where an example or the source lives. Method names and
+signatures are taken from the client sources under
+[src/clients/](src/clients/) and cross-checked against the exports in
+[src/index.ts](src/index.ts) and
+[src/index.exports.test.ts](src/index.exports.test.ts). `signTx` in a
+signature means the method is a write (see
+[Signing requirements by method](#signing-requirements-by-method)).
+
+Example locations: **README** links to a snippet in this document;
+**example** links to a runnable file under
+[../docs/examples/](../docs/examples/); **source** links to the client file
+when no dedicated example exists. All examples use synthetic addresses and
+amounts.
+
+#### `KycRegistryClient` — contract `kyc-registry`
+
+| Method | Purpose | Example |
+|---|---|---|
+| `isApproved(addr)` | Check whether an address is approved | [README](#smallest-read-only-call-per-client) |
+| `getRecord(addr)` | Fetch the full KYC record for an address | [source](src/clients/KycRegistryClient.ts) |
+| `getTier(addr)` | Read the KYC tier of an address | [source](src/clients/KycRegistryClient.ts) |
+| `verifierCount()` | Count registered verifiers | [source](src/clients/KycRegistryClient.ts) |
+| `getVerifiers(start, limit)` | Page through registered verifiers | [source](src/clients/KycRegistryClient.ts) |
+| `verifierListPub()` | Read the public verifier list | [source](src/clients/KycRegistryClient.ts) |
+| `getAdmins()` | List registry admins | [source](src/clients/KycRegistryClient.ts) |
+| `health(opts?)` | Read-only health snapshot | [example](../docs/examples/sdk_health_check_example.ts) |
+| `approve(verifier, subject, tier, expiry, jurisdiction, signTx)` | Approve a subject at a tier | [README](#error-handling) |
+| `reject(verifier, subject, signTx)` | Reject a pending subject | [source](src/clients/KycRegistryClient.ts) |
+| `revoke(verifier, subject, signTx)` | Revoke an existing approval | [source](src/clients/KycRegistryClient.ts) |
+| `updateTier(verifier, subject, newTier, signTx)` | Change a subject's tier | [source](src/clients/KycRegistryClient.ts) |
+| `addVerifier(adminAddress, verifier, signTx)` | Add a verifier (admin) | [source](src/clients/KycRegistryClient.ts) |
+| `removeVerifier(adminAddress, verifier, signTx)` | Remove a verifier (admin) | [source](src/clients/KycRegistryClient.ts) |
+| `addAdmin(callerAddress, newAdmin, signTx)` | Add an admin | [source](src/clients/KycRegistryClient.ts) |
+| `removeAdmin(callerAddress, adminToRemove, signTx)` | Remove an admin | [source](src/clients/KycRegistryClient.ts) |
+
+#### `ComplianceEngineClient` — contract `compliance-engine`
+
+| Method | Purpose | Example |
+|---|---|---|
+| `getRules()` | Read the active compliance rules | [source](src/clients/ComplianceEngineClient.ts) |
+| `isBlocklisted(addr)` | Check blocklist membership | [README](#smallest-read-only-call-per-client) |
+| `isAllowlisted(addr)` | Check allowlist membership | [source](src/clients/ComplianceEngineClient.ts) |
+| `canTransfer(from, to, amount)` | Boolean transfer eligibility check | [source](src/clients/ComplianceEngineClient.ts) |
+| `evaluateTransfer(from, to, amount)` | Typed `TransferDecision` for a transfer | [source](src/clients/ComplianceEngineClient.ts) |
+| `holderCount()` | Count registered holders | [source](src/clients/ComplianceEngineClient.ts) |
+| `getLockupStatus(addr)` | Read lockup state for an address | [source](src/clients/ComplianceEngineClient.ts) |
+| `blocklistCount()` | Count blocklisted addresses | [source](src/clients/ComplianceEngineClient.ts) |
+| `getBlocklist(start, limit)` | Page through the blocklist | [source](src/clients/ComplianceEngineClient.ts) |
+| `getTierPolicy(fromTier, toTier)` | Read a tier-pair policy | [source](src/clients/ComplianceEngineClient.ts) |
+| `tierPolicyCount()` | Count configured tier policies | [source](src/clients/ComplianceEngineClient.ts) |
+| `getRiskConfig()` | Read the risk configuration | [source](src/clients/ComplianceEngineClient.ts) |
+| `getJurisdictionRiskScore(jurisdiction)` | Read a jurisdiction risk score | [source](src/clients/ComplianceEngineClient.ts) |
+| `evaluateTransferRisk(fromJurisdiction, toJurisdiction)` | Risk evaluation for a jurisdiction pair | [source](src/clients/ComplianceEngineClient.ts) |
+| `health(opts?)` | Read-only health snapshot | [example](../docs/examples/sdk_health_check_example.ts) |
+| `setRules(adminAddress, rules, signTx)` | Replace the active rules (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `addToBlocklist(adminAddress, addr, signTx)` | Blocklist an address (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `removeFromBlocklist(adminAddress, addr, signTx)` | Unblocklist an address (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `addToAllowlist(adminAddress, addr, signTx)` | Allowlist an address (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `removeFromAllowlist(adminAddress, addr, signTx)` | Remove from allowlist (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `pause(adminAddress, signTx)` | Pause the engine (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `unpause(adminAddress, signTx)` | Unpause the engine (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `registerHolder(callerAddress, addr, signTx)` | Register a holder | [source](src/clients/ComplianceEngineClient.ts) |
+| `unregisterHolder(callerAddress, addr, signTx)` | Unregister a holder | [source](src/clients/ComplianceEngineClient.ts) |
+| `setTierPolicy(adminAddress, fromTier, toTier, policy, signTx)` | Set a tier-pair policy (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `clearTierPolicy(adminAddress, fromTier, toTier, signTx)` | Clear a tier-pair policy (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `setRiskConfig(adminAddress, config, signTx)` | Set the risk configuration (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `setJurisdictionRiskScore(adminAddress, jurisdiction, score, signTx)` | Set a jurisdiction risk score (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+| `clearJurisdictionRiskScore(adminAddress, jurisdiction, signTx)` | Clear a jurisdiction risk score (admin) | [source](src/clients/ComplianceEngineClient.ts) |
+
+#### `RwaTokenClient` — contract `rwa-token`
+
+| Method | Purpose | Example |
+|---|---|---|
+| `balance(addr)` | Token balance of an address | [README](#getting-started) |
+| `totalSupply()` | Total token supply | [source](src/clients/RwaTokenClient.ts) |
+| `allowance(from, spender)` | Remaining allowance | [source](src/clients/RwaTokenClient.ts) |
+| `name()` | Token name | [source](src/clients/RwaTokenClient.ts) |
+| `symbol()` | Token symbol | [source](src/clients/RwaTokenClient.ts) |
+| `decimals()` | Token decimals | [source](src/clients/RwaTokenClient.ts) |
+| `assetType()` | Asset type identifier | [source](src/clients/RwaTokenClient.ts) |
+| `kycRegistry()` | Linked KYC registry contract ID | [source](src/clients/RwaTokenClient.ts) |
+| `complianceEngine()` | Linked compliance engine contract ID | [source](src/clients/RwaTokenClient.ts) |
+| `getComplianceMetadata(key)` | Read a compliance metadata entry | [source](src/clients/RwaTokenClient.ts) |
+| `getTokenExport()` | Export token metadata | [source](src/clients/RwaTokenClient.ts) |
+| `getExternalUri()` | Read the external metadata URI | [source](src/clients/RwaTokenClient.ts) |
+| `checkKycStatus(addr)` | Check KYC status via the token | [source](src/clients/RwaTokenClient.ts) |
+| `health(opts?)` | Read-only health snapshot | [example](../docs/examples/sdk_health_check_example.ts) |
+| `mint(adminAddress, to, amount, signTx)` | Mint tokens (admin) | [source](src/clients/RwaTokenClient.ts) |
+| `transfer(fromAddress, to, amount, signTx)` | Transfer tokens | [README](#getting-started) |
+| `transferFrom(spenderAddress, from, to, amount, signTx)` | Transfer on an allowance | [source](src/clients/RwaTokenClient.ts) |
+| `approve(fromAddress, spender, amount, expirationLedger, signTx)` | Set an allowance | [source](src/clients/RwaTokenClient.ts) |
+| `burn(fromAddress, amount, signTx)` | Burn tokens | [source](src/clients/RwaTokenClient.ts) |
+| `burnFrom(spenderAddress, from, amount, signTx)` | Burn on an allowance | [source](src/clients/RwaTokenClient.ts) |
+| `setAdmin(callerAddress, newAdmin, signTx)` | Change the admin | [source](src/clients/RwaTokenClient.ts) |
+| `setComplianceMetadata(adminAddress, key, value, signTx)` | Set compliance metadata (admin) | [source](src/clients/RwaTokenClient.ts) |
+| `setExternalUri(adminAddress, uri, signTx)` | Set the external URI (admin) | [source](src/clients/RwaTokenClient.ts) |
+| `syncKycStatus(callerAddress, addr, signTx)` | Sync KYC status into the token | [source](src/clients/RwaTokenClient.ts) |
+
+#### `InvoiceTokenClient` — contract `invoice-token`
+
+| Method | Purpose | Example |
+|---|---|---|
+| `getMeta()` | Read invoice metadata | [source](src/clients/InvoiceTokenClient.ts) |
+| `balance(addr)` | Token balance of an address | [source](src/clients/InvoiceTokenClient.ts) |
+| `totalSupply()` | Total token supply | [source](src/clients/InvoiceTokenClient.ts) |
+| `isSettled()` | Whether the invoice is settled | [README](#smallest-read-only-call-per-client) |
+| `allowance(from, spender)` | Remaining allowance | [source](src/clients/InvoiceTokenClient.ts) |
+| `name()` | Token name | [source](src/clients/InvoiceTokenClient.ts) |
+| `symbol()` | Token symbol | [source](src/clients/InvoiceTokenClient.ts) |
+| `decimals()` | Token decimals | [source](src/clients/InvoiceTokenClient.ts) |
+| `issue(adminAddress, to, amount, signTx)` | Issue invoice tokens (admin) | [source](src/clients/InvoiceTokenClient.ts) |
+| `settle(adminAddress, signTx)` | Settle the invoice (admin) | [source](src/clients/InvoiceTokenClient.ts) |
+| `redeem(fromAddress, amount, signTx)` | Redeem invoice tokens | [README](#retries-and-timeouts) |
+| `transfer(fromAddress, to, amount, signTx)` | Transfer tokens | [source](src/clients/InvoiceTokenClient.ts) |
+| `transferFrom(spenderAddress, from, to, amount, signTx)` | Transfer on an allowance | [source](src/clients/InvoiceTokenClient.ts) |
+| `approve(fromAddress, spender, amount, expirationLedger, signTx)` | Set an allowance | [source](src/clients/InvoiceTokenClient.ts) |
+| `updateMeta(adminAddress, meta, signTx)` | Update invoice metadata (admin) | [source](src/clients/InvoiceTokenClient.ts) |
+
+#### `PropertyTokenClient` — contract `property-token`
+
+| Method | Purpose | Example |
+|---|---|---|
+| `getMeta()` | Read property metadata | [source](src/clients/PropertyTokenClient.ts) |
+| `balance(addr)` | Share balance of an address | [source](src/clients/PropertyTokenClient.ts) |
+| `totalShares()` | Total issued shares | [source](src/clients/PropertyTokenClient.ts) |
+| `pendingDividend(holder)` | Unclaimed dividend for a holder | [README](#smallest-read-only-call-per-client) |
+| `name()` | Token name | [source](src/clients/PropertyTokenClient.ts) |
+| `symbol()` | Token symbol | [source](src/clients/PropertyTokenClient.ts) |
+| `decimals()` | Token decimals | [source](src/clients/PropertyTokenClient.ts) |
+| `mint(adminAddress, to, shares, signTx)` | Mint shares (admin) | [source](src/clients/PropertyTokenClient.ts) |
+| `transfer(fromAddress, to, shares, signTx)` | Transfer shares | [source](src/clients/PropertyTokenClient.ts) |
+| `depositDividend(adminAddress, amount, distributionType, signTx)` | Deposit a dividend (admin) | [source](src/clients/PropertyTokenClient.ts) |
+| `claimDividend(holderAddress, signTx)` | Claim a pending dividend | [source](src/clients/PropertyTokenClient.ts) |
+
+#### `CarbonTokenClient` — contract `carbon-credit-token`
+
+| Method | Purpose | Example |
+|---|---|---|
+| `getMeta()` | Read credit metadata | [source](src/clients/CarbonTokenClient.ts) |
+| `balance(addr)` | Credit balance of an address | [source](src/clients/CarbonTokenClient.ts) |
+| `totalSupply()` | Total credit supply | [source](src/clients/CarbonTokenClient.ts) |
+| `totalRetired()` | Total retired credits | [README](#smallest-read-only-call-per-client) |
+| `retirementCount()` | Number of retirement receipts | [source](src/clients/CarbonTokenClient.ts) |
+| `getReceipt(index)` | Read one retirement receipt | [source](src/clients/CarbonTokenClient.ts) |
+| `getReceipts(start, limit)` | Page through retirement receipts | [source](src/clients/CarbonTokenClient.ts) |
+| `name()` | Token name | [source](src/clients/CarbonTokenClient.ts) |
+| `symbol()` | Token symbol | [source](src/clients/CarbonTokenClient.ts) |
+| `decimals()` | Token decimals | [source](src/clients/CarbonTokenClient.ts) |
+| `mint(adminAddress, to, amount, signTx)` | Mint credits (admin) | [source](src/clients/CarbonTokenClient.ts) |
+| `transfer(fromAddress, to, amount, signTx)` | Transfer credits | [source](src/clients/CarbonTokenClient.ts) |
+| `retire(retireeAddress, amount, beneficiary, reason, signTx)` | Retire credits; returns `RetirementReceipt` | [source](src/clients/CarbonTokenClient.ts) |
+| `updateMeta(adminAddress, meta, signTx)` | Update credit metadata (admin) | [source](src/clients/CarbonTokenClient.ts) |
+
+#### Shared base methods
+
+All six clients extend `BaseContractClient`
+([src/clients/base.ts](src/clients/base.ts)) and inherit:
+
+| Method | Purpose | Example |
+|---|---|---|
+| `getEvents(opts?)` | Fetch and parse contract events | [README](#event-parsing) |
+| `formatError(err)` | Turn a thrown error into a readable message | [README](#error-handling) |
+
+#### Validating this index
+
+The index is documentation only — no executable behavior changed. To confirm
+it still matches the source:
+
+```bash
+# 1. List public methods declared on each client class
+grep -nE '^\s+(async )?[a-zA-Z]+\(' sdk/src/clients/*Client.ts
+
+# 2. Confirm the clients and helpers are exported from the package entry point
+npm run test:sdk -- src/index.exports.test.ts
+```
+
+Environment limits: step 1 is a static text scan (no network, no build
+required); step 2 runs the SDK vitest suite locally and needs no RPC access.
+No live-network behavior is claimed or verified by this index.
 
 ### Smallest read-only call per client
 

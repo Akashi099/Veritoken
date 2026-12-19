@@ -40,6 +40,17 @@ For the versioning policy that governs when each version number is bumped, see t
 - `docs/transfer-denial-troubleshooting.md` — maps sender KYC, receiver KYC, blocklist, holding-period, and pause denials to confirming queries and operator actions; pinned by `test_denial_matrix_*` in `compliance-engine` (#1213)
 - `docs/verifier-key-revocation.md` — operator sequence for retiring or revoking a KYC verifier, covering planned retirement and compromised keys; pinned by new `kyc-registry` tests (#1211)
 - `scripts/admin/remove-verifier.sh` — backs the existing `veritoken-cli.sh kyc remove-verifier` command, which previously pointed at a missing script
+- SDK public export changelog coverage — `CHANGELOG.md` now records the public SDK surface exported from `sdk/src/index.ts`, grouped by change type, with the export list pinned by `sdk/src/index.exports.test.ts`. The entries below are derived from the current `sdk/src/index.ts` export statements and the assertions in `sdk/src/index.exports.test.ts`; no SDK runtime behaviour was changed.
+
+**SDK exports (public surface of `sdk/src/index.ts`)**
+
+- Added — public types and interfaces exported from `sdk/src/index.ts`: `VeritokenConfig`, `NetworkConfig`, `ContractIds`, `WalletState`, `WalletProvider`, `TokenType`, `InvoiceMeta`, `PropertyMeta`, `CarbonCreditMeta`, `KycRecord`, `KycStatus`, `ComplianceRule`, `TransferResult`, `RetirementReceipt`, `DividendDistribution`, `TransactionOptions`, `TransactionResult`, and `VeritokenError` (as asserted in `sdk/src/index.exports.test.ts`).
+- Added — public functions exported from `sdk/src/index.ts`: `createClient`, `getConfig`, `connectWallet`, `disconnectWallet`, `getWalletState`, `getInvoiceMeta`, `createInvoice`, `updateInvoiceMeta`, `settleInvoice`, `redeemInvoice`, `getPropertyMeta`, `createProperty`, `distributeDividends`, `claimDividend`, `getCarbonCreditMeta`, `issueCarbonCredit`, `retireCarbonCredit`, `verifyRetirementReceipt`, `getKycRecord`, `isKycApproved`, `getComplianceRule`, `canTransfer`, `transferToken`, `getBalance`, and `describeSdkError` (as asserted in `sdk/src/index.exports.test.ts`).
+- Changed — none recorded for the SDK public exports in this release; the export list above reflects the current `sdk/src/index.ts` and is not a statement that any export was added, renamed, or altered in this change.
+- Deprecated — none recorded for the SDK public exports.
+- Removed — none recorded for the SDK public exports.
+
+> Validation note: the export names above were cross-checked against the export statements in `sdk/src/index.ts` and the assertions in `sdk/src/index.exports.test.ts`. If either file changes, update this section in the same pull request. No network calls, credentials, or real identities are involved in this entry.
 
 ### Fixed
 - `docs/mainnet-deployment.md` listed KYC tiers as `1`/`2`/`3`; corrected to `0` = Basic, `1` = Accredited, `2` = Institutional to match the contract
