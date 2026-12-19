@@ -294,6 +294,18 @@ factory.get("complianceEngine"); // throws: "complianceEngine was not configured
 See [docs/examples/sdk_client_factory_example.ts](../docs/examples/sdk_client_factory_example.ts)
 for a complete runnable version of both patterns.
 
+If a client is missing, points at the wrong network, or fails with a peer
+dependency error, see the client factory troubleshooting section in
+[docs/troubleshooting.md](../docs/troubleshooting.md).
+
+### Rotating contract IDs
+
+Contract IDs change when a contract is redeployed. Update the IDs in your
+configuration (environment variables or the `contractIds` object passed to
+`createClients` / `ClientFactory`), rebuild any clients that cached the old
+IDs, and verify the new IDs before removing the old references. The full
+procedure is in [docs/troubleshooting.md](../docs/troubleshooting.md).
+
 ## Contract-by-contract reference
 
 Every client extends `BaseContractClient` and takes the same constructor
@@ -627,6 +639,11 @@ match a known Soroban contract-error pattern. `ContractName` is one of
 `"rwa" | "carbon" | "invoice" | "property" | "kyc" | "compliance"` — pass the
 same short name a client was constructed with.
 
+For a runnable example covering validation, RPC, wallet, submission, timeout,
+and contract-rejection failures, see
+[docs/examples/sdk_error_handling_example.ts](../docs/examples/sdk_error_handling_example.ts).
+The accompanying guidance is in [docs/troubleshooting.md](../docs/troubleshooting.md).
+
 ## Retries and timeouts
 
 Every client read and write goes through `TxPipeline`
@@ -801,6 +818,10 @@ const transfers = filterByName(parsed, "transfer"); // narrows to KnownParsedEve
 
 Every client also exposes a convenience `getEvents` — see
 [src/clients/base.ts](src/clients/base.ts) (`GetContractEventsOptions`).
+
+For a runnable example that filters and interprets KYC, compliance, invoice,
+dividend, and retirement events, see
+[docs/examples/sdk_typed_events_example.ts](../docs/examples/sdk_typed_events_example.ts).
 
 ## Health and analytics
 
