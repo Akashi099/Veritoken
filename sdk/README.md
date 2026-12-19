@@ -20,10 +20,13 @@ For runnable, end-to-end examples (including this SDK vs. raw JS/Python), see
 - [Contract-by-contract reference](#contract-by-contract-reference)
 - [Error handling](#error-handling)
 - [Retries and timeouts](#retries-and-timeouts)
+- [Fee, timeout, retry, and polling configuration](#fee-timeout-retry-and-polling-configuration)
 - [Event parsing](#event-parsing)
 - [Auth helpers](#auth-helpers)
 - [Running the SDK tests](#running-the-sdk-tests)
 - [Testing your integration](#testing-your-integration)
+- [SDK version compatibility](#sdk-version-compatibility)
+- [Public export surface](#public-export-surface)
 - [Adding a new contract client](#adding-a-new-contract-client)
 
 ## Install
@@ -78,6 +81,22 @@ sign (via your `signTx`) → submit → poll for confirmation. You get back the
 confirmed `GetSuccessfulTransactionResponse`, or the call throws. See
 [Retries and timeouts](#retries-and-timeouts) for which stages are retried and
 how long confirmation can take.
+
+### Mainnet read-only example
+
+To query public contract state on mainnet without a wallet, see
+[docs/examples/sdk_mainnet_readonly_example.ts](../docs/examples/sdk_mainnet_readonly_example.ts).
+It uses only read methods (no `signTx`), reads contract IDs from environment
+variables, and contains no secrets or private keys. Run it with:
+
+```bash
+VERITOKEN_NETWORK=mainnet \
+VERITOKEN_RWA_TOKEN_ID=C... \
+npm run --workspace sdk exec -- tsx ../docs/examples/sdk_mainnet_readonly_example.ts
+```
+
+Replace the placeholder contract ID with a real mainnet contract ID you want
+to inspect. The example is read-only and makes no state changes.
 
 ### Using a custom RPC endpoint
 
@@ -617,6 +636,64 @@ Typed error reference: the `TxError` hierarchy in
 [src/errors.ts](src/errors.ts), and the per-contract **Errors** tables in
 [../docs/contract-api-reference.md](../docs/contract-api-reference.md).
 
+## Fee, timeout, retry, and polling configuration
+
+_Issue #1265 — Document fee and timeout configuration_
+
+Transaction fee, validity window, retry, and confirmation-polling behaviour
+are controlled by `PipelineOptions` (defined in [src/pipeline.ts](src/pipeline.ts))
+and the fee default in [src/transaction.ts](src/transaction.ts). The six
+built-in clients, `createClients`, and `ClientFactory` all use the defaults
+below unless you construct a `TxPipeline` or a client subclass yourself.
+
+| Option | Default | Unit | Where it applies | Guidance |
+|---|---|---|---|---|
+| `fee` | `"100"` | stroops (string) | Base fee per transaction operation, set on the transaction builder in `src/transaction.ts` | 100 stroops is the Stellar base fee. Raise it only if the network is congested and you accept the higher cost; keep it as a string to avoid precision loss. |
+| `timeoutSeconds` | `30` | seconds | Transaction validity window (`TransactionBuilder.setTimeout`) | How long the signed transaction remains valid on the network. Unrelated to confirmation polling. Increase for slow signers; decrease to reduce the window in which a stale transaction can land. |
+| `maxRetries` | `3` | count | Extra attempts after a transient RPC failure (up to 4 attempts total) | Applies to transient transport errors only (see the retry table above). Raise for flaky networks; set to `0` to fail fast. |
+| `initialBackoffMs` | `400` | milliseconds | Delay before the first retry; doubles each retry, capped at 8 s | Raise to reduce load on a struggling RPC; lower for faster recovery on reliable networks. |
+| `confirmTimeoutMs` | `60_000` | milliseconds | How long to poll `getTransaction` after a successful submit | A `TimeoutError` means the SDK stopped waiting, not that the transaction failed. Raise for slow ledgers; lower for snappier failure reporting. |
+| `pollIntervalMs` | `1_500` | milliseconds | Delay between confirmation polls | Lower for faster confirmation detection at the cost of more RPC calls; raise to reduce RPC load. |
+
+Synthetic configuration snippet — construct a `TxPipeline` with non-default
+values and pass it to a client:
+
+```ts
+import { TxPipeline, RwaTokenClient, createServer, NETWORK_PASSPHRASES } from "@veritoken/sdk";
+
+const server = createServer("testnet");
+const pipeline = new TxPipeline(server, NETWORK_PASSPHRASES.testnet, {
+  fee: "200",              // stroops — raise only under congestion
+  timeoutSeconds: 60,      // transaction validity window
+  maxRetries: 5,           // extra attempts on transient RPC errors
+  initialBackoffMs: 250,   // first retry delay; doubles each retry
+  confirmTimeoutMs: 120_000,
+  pollIntervalMs: 2_000,
+});
+
+const rwa = new RwaTokenClient(contractId, server, NETWORK_PASSPHRASES.testnet, pipeline);
+```
+
+Notes and limits:
+
+- **Fee** is a string of stroops. It is not a `bigint` or `number` in the
+  options object; keep it as a string.
+- **`timeoutSeconds`** sets the transaction's validity window on the network.
+  It does not bound how long the SDK polls for confirmation — that is
+  `confirmTimeoutMs`.
+- **Retries** apply only to transient transport errors (timeouts,
+  `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`, `ENOTFOUND`, socket hang-ups,
+  `network`, `429`, `502`, `503`, `TRY_AGAIN_LATER`). Contract rejections,
+  signing failures, and `status: "ERROR"` submissions are not retried.
+- **Polling** checks the deadline before each sleep, so confirmation can take
+  up to about `confirmTimeoutMs + pollIntervalMs` plus RPC latency. There is
+  no fixed upper bound on a write's total duration once retries are involved.
+- **No de-duplication.** A retry after a transport error during submission or
+  confirmation sends a new signed transaction and calls your `signTx` again.
+  Non-idempotent calls can be applied twice if the original reached the
+  network. See [Retries and timeouts](#retries-and-timeouts) for the full
+  stage-by-stage table.
+
 ## Event parsing
 
 _Issue #393 — Typed event parsing_
@@ -767,6 +844,69 @@ production runtime surface. Import it via a relative/subpath path from your
 own test suite instead. See any `src/clients/*.test.ts` for the established
 pattern (happy path, simulation error, malformed payload, network
 rejection).
+
+## SDK version compatibility
+
+_Issue #1266 — SDK version compatibility table_
+
+The table below maps `@veritoken/sdk` releases to the `@stellar/stellar-sdk`
+peer range and TypeScript version they were built and tested against. The
+current row is derived from [package.json](package.json); historical rows are
+derived from [CHANGELOG.md](CHANGELOG.md) and are marked **unverified** where
+the original release did not record an explicit peer range.
+
+| `@veritoken/sdk` | `@stellar/stellar-sdk` peer range | TypeScript | Status |
+|---|---|---|---|
+| `0.1.x` (current) | `^12.0.0` | `^5.x` | Verified against `sdk/package.json` |
+| Earlier pre-1.0 releases | Not recorded | Not recorded | **Unverified** — see `CHANGELOG.md`; no explicit peer range was pinned |
+
+Assumptions recorded for reviewers:
+
+- The current peer range (`^12.0.0`) and TypeScript version are taken
+  directly from `sdk/package.json` (`peerDependencies` and
+  `devDependencies`). Re-check that file when cutting a release.
+- Historical entries are marked **unverified** because earlier releases did
+  not pin an explicit `@stellar/stellar-sdk` peer range in
+  `package.json`/`CHANGELOG.md`. Do not treat those cells as tested
+  combinations without re-running the SDK test suite against the stated
+  versions.
+- This table is documentation only; it does not enforce compatibility at
+  install time beyond the `peerDependencies` range in `sdk/package.json`.
+
+## Public export surface
+
+_Issue #1268 — Review SDK package export surface_
+
+The package's public entry point is [src/index.ts](src/index.ts). Everything
+re-exported there is part of the supported public API; anything not listed is
+internal and may change without a major version bump. Exports are grouped by
+source module below.
+
+| Module | Public exports |
+|---|---|
+| `src/network.ts` | `resolveNetworkConfig`, `createServer`, `isValidNetwork`, `KNOWN_NETWORKS`, `NETWORK_PASSPHRASES`, `InvalidNetworkConfigError` (and network config types) |
+| `src/factory.ts` | `createClients`, `ClientFactory` (and `ClientMap` / config types) |
+| `src/clients/*` | `BaseContractClient`, `KycRegistryClient`, `ComplianceEngineClient`, `RwaTokenClient`, `InvoiceTokenClient`, `PropertyTokenClient`, `CarbonTokenClient` |
+| `src/pipeline.ts` | `TxPipeline`, `TxError`, `SequenceError`, `SimulationError`, `SigningError`, `SubmissionError`, `ConfirmError`, `TimeoutError`, `TransientError`, `isTransientError` (and `PipelineOptions`) |
+| `src/errors.ts` | `parseContractError`, `formatContractError`, `ContractError`, `ContractName`, `ERROR_MAPS` |
+| `src/events.ts` | `parseEvents`, `filterByName` (and parsed-event types) |
+| `src/health.ts` | `checkHealth`, `MALFORMED_RPC_RESPONSE_PREFIX` (and `ContractHealth`) |
+| `src/auth.ts` | `AuthError` (and auth helper types) |
+| `src/types.ts` | Shared data-structure types (e.g. `SignTx`, `TransferDecision`, `RetirementReceipt`, `GetContractEventsOptions`) |
+
+Intentionally **not** exported from the main entry point:
+
+- `src/testing/mockRpc.ts` — imports `vi` from vitest (a devDependency) and
+  is a test-only helper. Import it via a relative/subpath path from your own
+  test suite (see [Testing your integration](#testing-your-integration)).
+- Internal helpers in `src/clients/base.ts` (`buildContractTx`,
+  `simulateRead`, `submitContractTx`) — these stay internal so error
+  enrichment and the tx pipeline are applied consistently. Use
+  `this.read()` / `this.write()` from a client subclass instead.
+
+If you add a new public export, add it to `src/index.ts` and update this
+table in the same change. See [VERSIONING.md](VERSIONING.md) for how export
+changes map to SemVer.
 
 ## Versioning and breaking changes
 
