@@ -36,6 +36,22 @@ writes; the examples below follow the same pattern in each language.
 | [`sdk_client_factory_example.ts`](sdk_client_factory_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_client_factory_example.ts` |
 | [`sdk_health_check_example.ts`](sdk_health_check_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_health_check_example.ts` |
 
+## SDK walkthroughs
+
+Step-by-step SDK walkthroughs cover the full lifecycle of each product area,
+using the TypeScript SDK and synthetic values:
+
+| Walkthrough | Covers |
+|---|---|
+| [KYC SDK walkthrough](kyc_sdk_walkthrough.md) | Approval, status check, tier lookup, expiry check, and revocation |
+| [Invoice SDK walkthrough](invoice_sdk_walkthrough.md) | Create, issue, settle, redeem, and invoice read operations |
+| [Carbon credit SDK walkthrough](carbon_credit_sdk_walkthrough.md) | Issue, retirement, receipt lookup, and supply read operations |
+
+When contracts change, the mock contract responses, addresses, and ledgers used
+by SDK tests must be reviewed and refreshed. Follow the
+[SDK fixture refresh checklist](../sdk-fixture-refresh-checklist.md) before
+merging contract changes that affect SDK tests.
+
 The TypeScript example additionally shows the SDK's client factory and
 dependency-injection pattern (`createClients` / `ClientFactory`) — composing
 several contract clients from one config object, and swapping in a mock
