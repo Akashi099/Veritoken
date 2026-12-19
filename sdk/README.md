@@ -18,12 +18,16 @@ For runnable, end-to-end examples (including this SDK vs. raw JS/Python), see
 - [Network configuration](#network-configuration)
 - [Building clients: `createClients` / `ClientFactory`](#building-clients-createclients--clientfactory)
 - [Contract-by-contract reference](#contract-by-contract-reference)
+- [Working with token amounts (`bigint`)](#working-with-token-amounts-bigint)
 - [Error handling](#error-handling)
 - [Retries and timeouts](#retries-and-timeouts)
+- [Fee, timeout, retry, and polling configuration](#fee-timeout-retry-and-polling-configuration)
 - [Event parsing](#event-parsing)
 - [Auth helpers](#auth-helpers)
 - [Running the SDK tests](#running-the-sdk-tests)
 - [Testing your integration](#testing-your-integration)
+- [SDK fixture refresh checklist](#sdk-fixture-refresh-checklist)
+- [SDK walkthroughs](#sdk-walkthroughs)
 - [Adding a new contract client](#adding-a-new-contract-client)
 
 ## Install
@@ -78,6 +82,22 @@ sign (via your `signTx`) → submit → poll for confirmation. You get back the
 confirmed `GetSuccessfulTransactionResponse`, or the call throws. See
 [Retries and timeouts](#retries-and-timeouts) for which stages are retried and
 how long confirmation can take.
+
+### Mainnet read-only example
+
+To query public contract state on mainnet without a wallet, see
+[docs/examples/sdk_mainnet_readonly_example.ts](../docs/examples/sdk_mainnet_readonly_example.ts).
+It uses only read methods (no `signTx`), reads contract IDs from environment
+variables, and contains no secrets or private keys. Run it with:
+
+```bash
+VERITOKEN_NETWORK=mainnet \
+VERITOKEN_RWA_TOKEN_ID=C... \
+npm run --workspace sdk exec -- tsx ../docs/examples/sdk_mainnet_readonly_example.ts
+```
+
+Replace the placeholder contract ID with a real mainnet contract ID you want
+to inspect. The example is read-only and makes no state changes.
 
 ### Using a custom RPC endpoint
 
@@ -482,18 +502,89 @@ In most applications you won't construct clients directly — use
 
 ## Working with token amounts (`bigint`)
 
-Token amounts, balances, supplies and dividends are typed as JavaScript
-`bigint` (for example `balance()`, `totalSupply()`, `pendingDividend()` and the
-`amount` fields in `types.ts`). Keep them as `bigint` until the last step.
-Converting them to `number` silently loses precision above
-`Number.MAX_SAFE_INTEGER` (about 9e15).
+_Issue #1262 — SDK amount and precision conventions_
 
-- **Arithmetic:** use `bigint` operators and `n` literals (`100n`). Do not mix
-  them with `number` values; that throws a `TypeError`.
-- **Display:** convert with `toString()` for raw smallest units. For a value
-  with decimals, use the frontend helper
-  [`formatTokenAmount`](../frontend/src/lib/numericFormat.ts), or format it
-  yourself from the string without going through `Number`.
+This section is the single source of truth for how the SDK represents,
+scales, and formats numeric values. It applies to every client in this
+package and to any helper that accepts or returns an amount.
+
+### Representation: integers only
+
+All on-chain amounts are **integers in the token's smallest unit** (base
+units), typed as JavaScript `bigint`. That covers balances, supplies,
+dividends, allowances, transfer/mint/burn amounts, and the `amount` fields in
+[src/types.ts](src/types.ts). There is no floating-point or decimal type in
+the SDK's public surface.
+
+- **Arithmetic:** use `bigint` operators and `n` literals (`100n`). Mixing
+  `bigint` with `number` throws a `TypeError` — that is intentional, it stops
+  silent coercion.
+- **Never** convert an amount to `number` for storage, comparison, or
+  arithmetic. `Number` is exact only up to `Number.MAX_SAFE_INTEGER`
+  (`9_007_199_254_740_991`, ~9e15); larger amounts round silently.
+- **Decimals are metadata, not a type.** A token's `decimals()` read returns
+  the number of decimal places used for *display* (commonly `6` or `7`). It
+  does not change the integer representation of any amount.
+
+### Token units and scaling
+
+An amount is always expressed in base units. To convert between a
+human-readable decimal string and base units, scale by `10 ** decimals`
+using `bigint` arithmetic:
+
+| Human-readable | `decimals()` | Base units (`bigint`) |
+|---|---|---|
+| `1` token | `6` | `1_000_000n` |
+| `1.000000` token | `6` | `1_000_000n` |
+| `0.000001` token | `6` | `1n` |
+| `1` token | `7` (Stellar stroops) | `10_000_000n` |
+| `12.5` tokens | `6` | `12_500_000n` |
+
+```ts
+// Synthetic example: 1_000_000n base units at 6 decimals = 1.000000 token.
+const decimals = 6;
+const baseUnits = 1_000_000n;
+const scale = 10n ** BigInt(decimals); // 1_000_000n
+
+// Base units -> human-readable decimal string (no Number involved).
+function toDecimalString(amount: bigint, decimals: number): string {
+  const scale = 10n ** BigInt(decimals);
+  const whole = amount / scale;
+  const frac = (amount % scale).toString().padStart(decimals, "0");
+  return decimals === 0 ? whole.toString() : `${whole}.${frac}`;
+}
+
+toDecimalString(baseUnits, decimals); // "1.000000"
+```
+
+Notes on units:
+
+- **Stellar stroops** are the native XLM unit (`1 XLM = 10_000_000 stroops`,
+  i.e. 7 decimals). They follow the same rule: keep them as `bigint` base
+  units and scale only at the display boundary.
+- **Rounding is the caller's decision.** The SDK never rounds, truncates, or
+  rescales an amount. If a UI needs to round a decimal string, do it on the
+  string (or with an explicit `bigint` remainder) and record the rounding
+  rule where the value is shown.
+- **Fractional input must be converted before the call.** A method taking
+  `amount: bigint` will not accept `"1.5"` or `1.5`; parse the decimal string
+  into base units first and reject input with more precision than
+  `decimals()` allows rather than truncating it silently.
+
+### Formatting responsibilities
+
+Formatting is a **presentation concern** and lives outside the SDK's contract
+clients:
+
+- **SDK clients** return and accept raw `bigint` base units. They do not
+  format, localize, or attach currency symbols.
+- **Display helpers** (for example the frontend helper
+  [`formatTokenAmount`](../frontend/src/lib/numericFormat.ts)) own decimal
+  placement, grouping, and locale formatting. They must take the amount as
+  `bigint` (or a decimal string) plus the token's `decimals()` — never via
+  `Number`.
+- **Raw display:** `amount.toString()` gives the unscaled integer, which is
+  what you want for logs, receipts, and explorer links.
 - **JSON:** `JSON.stringify` throws on `bigint` by default. Export amounts as
   strings with a replacer, and restore them with `BigInt(...)` on import:
 
@@ -509,6 +600,22 @@ const restored = BigInt(JSON.parse(json).balance); // 1000000000n
 
 Avoid `Number(amount)`, `parseFloat(amount)` and `amount * 1.0` for amounts.
 They can round silently.
+
+### Validation record
+
+This section is documentation only — it introduces no executable behavior.
+It was checked against the client signatures in
+[src/clients/](src/clients/) and the amount fields in
+[src/types.ts](src/types.ts), and validated with:
+
+```bash
+npm run build:sdk   # type-checks the SDK sources referenced above
+```
+
+Link and anchor checks for this README are performed manually (no automated
+doc-link script exists in this repository at the time of writing); the
+relative links above were verified to resolve from `sdk/README.md`.
+=======
 
 ## Error handling
 
@@ -633,6 +740,64 @@ Typed error reference: the `TxError` hierarchy in
 [src/pipeline.ts](src/pipeline.ts), contract error codes in
 [src/errors.ts](src/errors.ts), and the per-contract **Errors** tables in
 [../docs/contract-api-reference.md](../docs/contract-api-reference.md).
+
+## Fee, timeout, retry, and polling configuration
+
+_Issue #1265 — Document fee and timeout configuration_
+
+Transaction fee, validity window, retry, and confirmation-polling behaviour
+are controlled by `PipelineOptions` (defined in [src/pipeline.ts](src/pipeline.ts))
+and the fee default in [src/transaction.ts](src/transaction.ts). The six
+built-in clients, `createClients`, and `ClientFactory` all use the defaults
+below unless you construct a `TxPipeline` or a client subclass yourself.
+
+| Option | Default | Unit | Where it applies | Guidance |
+|---|---|---|---|---|
+| `fee` | `"100"` | stroops (string) | Base fee per transaction operation, set on the transaction builder in `src/transaction.ts` | 100 stroops is the Stellar base fee. Raise it only if the network is congested and you accept the higher cost; keep it as a string to avoid precision loss. |
+| `timeoutSeconds` | `30` | seconds | Transaction validity window (`TransactionBuilder.setTimeout`) | How long the signed transaction remains valid on the network. Unrelated to confirmation polling. Increase for slow signers; decrease to reduce the window in which a stale transaction can land. |
+| `maxRetries` | `3` | count | Extra attempts after a transient RPC failure (up to 4 attempts total) | Applies to transient transport errors only (see the retry table above). Raise for flaky networks; set to `0` to fail fast. |
+| `initialBackoffMs` | `400` | milliseconds | Delay before the first retry; doubles each retry, capped at 8 s | Raise to reduce load on a struggling RPC; lower for faster recovery on reliable networks. |
+| `confirmTimeoutMs` | `60_000` | milliseconds | How long to poll `getTransaction` after a successful submit | A `TimeoutError` means the SDK stopped waiting, not that the transaction failed. Raise for slow ledgers; lower for snappier failure reporting. |
+| `pollIntervalMs` | `1_500` | milliseconds | Delay between confirmation polls | Lower for faster confirmation detection at the cost of more RPC calls; raise to reduce RPC load. |
+
+Synthetic configuration snippet — construct a `TxPipeline` with non-default
+values and pass it to a client:
+
+```ts
+import { TxPipeline, RwaTokenClient, createServer, NETWORK_PASSPHRASES } from "@veritoken/sdk";
+
+const server = createServer("testnet");
+const pipeline = new TxPipeline(server, NETWORK_PASSPHRASES.testnet, {
+  fee: "200",              // stroops — raise only under congestion
+  timeoutSeconds: 60,      // transaction validity window
+  maxRetries: 5,           // extra attempts on transient RPC errors
+  initialBackoffMs: 250,   // first retry delay; doubles each retry
+  confirmTimeoutMs: 120_000,
+  pollIntervalMs: 2_000,
+});
+
+const rwa = new RwaTokenClient(contractId, server, NETWORK_PASSPHRASES.testnet, pipeline);
+```
+
+Notes and limits:
+
+- **Fee** is a string of stroops. It is not a `bigint` or `number` in the
+  options object; keep it as a string.
+- **`timeoutSeconds`** sets the transaction's validity window on the network.
+  It does not bound how long the SDK polls for confirmation — that is
+  `confirmTimeoutMs`.
+- **Retries** apply only to transient transport errors (timeouts,
+  `ECONNRESET`, `ECONNREFUSED`, `ETIMEDOUT`, `ENOTFOUND`, socket hang-ups,
+  `network`, `429`, `502`, `503`, `TRY_AGAIN_LATER`). Contract rejections,
+  signing failures, and `status: "ERROR"` submissions are not retried.
+- **Polling** checks the deadline before each sleep, so confirmation can take
+  up to about `confirmTimeoutMs + pollIntervalMs` plus RPC latency. There is
+  no fixed upper bound on a write's total duration once retries are involved.
+- **No de-duplication.** A retry after a transport error during submission or
+  confirmation sends a new signed transaction and calls your `signTx` again.
+  Non-idempotent calls can be applied twice if the original reached the
+  network. See [Retries and timeouts](#retries-and-timeouts) for the full
+  stage-by-stage table.
 
 ## Event parsing
 
@@ -766,6 +931,24 @@ npm test
 existing `build:sdk` script. Run it from the repository root.
 `npm test` is the package-local command, run from `sdk/`.
 
+Type-check the SDK without emitting output:
+
+```bash
+# From the repository root
+npm run --workspace sdk typecheck
+
+# From inside the sdk/ directory
+npm run typecheck
+```
+
+Validation evidence for documentation-only changes: run `npm run test:sdk`
+and `npm run --workspace sdk typecheck` from the repository root. Both are
+offline checks — they exercise the mock RPC fixtures and do not contact
+testnet, mainnet, futurenet, or a standalone node. Any behaviour that depends
+on a live network (real contract IDs, funded accounts, submitted
+transactions) is **not** verified by these commands and must be exercised
+separately against the target network.
+
 ## Testing your integration
 
 [src/testing/mockRpc.ts](src/testing/mockRpc.ts) is a reusable mock
@@ -788,6 +971,32 @@ production runtime surface. Import it via a relative/subpath path from your
 own test suite instead. See any `src/clients/*.test.ts` for the established
 pattern (happy path, simulation error, malformed payload, network
 rejection).
+
+## SDK fixture refresh checklist
+
+When a contract's public API, error codes, or event shapes change, the SDK's
+mock fixtures and test expectations can drift out of date. Follow the
+checklist in
+[docs/sdk-fixture-refresh-checklist.md](../docs/sdk-fixture-refresh-checklist.md)
+to review mock contract responses, contract addresses, and ledger/event
+fixtures before merging contract changes. It covers which files to inspect
+(`src/testing/mockRpc.ts`, `src/clients/*.test.ts`, `src/errors.ts`,
+`src/factory.ts`), how to keep synthetic addresses and ledgers consistent,
+and the validation commands to run afterwards.
+
+## SDK walkthroughs
+
+End-to-end, copy-pasteable walkthroughs for the most common SDK workflows.
+Each uses synthetic addresses and placeholder contract IDs — never real keys
+or personal data — and notes which steps require a wallet (`signTx`) versus
+which are read-only.
+
+- **KYC** — approval, status check, tier lookup, expiry check, and
+  revocation: [docs/sdk-kyc-walkthrough.md](../docs/sdk-kyc-walkthrough.md)
+- **Invoice** — create, issue, settle, redeem, and invoice read operations:
+  [docs/sdk-invoice-walkthrough.md](../docs/sdk-invoice-walkthrough.md)
+- **Carbon credit** — issue, retirement, receipt lookup, and supply read
+  operations: [docs/sdk-carbon-credit-walkthrough.md](../docs/sdk-carbon-credit-walkthrough.md)
 
 ## Versioning and breaking changes
 
