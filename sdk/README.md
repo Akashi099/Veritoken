@@ -24,6 +24,8 @@ For runnable, end-to-end examples (including this SDK vs. raw JS/Python), see
 - [Auth helpers](#auth-helpers)
 - [Running the SDK tests](#running-the-sdk-tests)
 - [Testing your integration](#testing-your-integration)
+- [SDK fixture refresh checklist](#sdk-fixture-refresh-checklist)
+- [SDK walkthroughs](#sdk-walkthroughs)
 - [Adding a new contract client](#adding-a-new-contract-client)
 
 ## Install
@@ -745,6 +747,24 @@ npm test
 existing `build:sdk` script. Run it from the repository root.
 `npm test` is the package-local command, run from `sdk/`.
 
+Type-check the SDK without emitting output:
+
+```bash
+# From the repository root
+npm run --workspace sdk typecheck
+
+# From inside the sdk/ directory
+npm run typecheck
+```
+
+Validation evidence for documentation-only changes: run `npm run test:sdk`
+and `npm run --workspace sdk typecheck` from the repository root. Both are
+offline checks — they exercise the mock RPC fixtures and do not contact
+testnet, mainnet, futurenet, or a standalone node. Any behaviour that depends
+on a live network (real contract IDs, funded accounts, submitted
+transactions) is **not** verified by these commands and must be exercised
+separately against the target network.
+
 ## Testing your integration
 
 [src/testing/mockRpc.ts](src/testing/mockRpc.ts) is a reusable mock
@@ -767,6 +787,32 @@ production runtime surface. Import it via a relative/subpath path from your
 own test suite instead. See any `src/clients/*.test.ts` for the established
 pattern (happy path, simulation error, malformed payload, network
 rejection).
+
+## SDK fixture refresh checklist
+
+When a contract's public API, error codes, or event shapes change, the SDK's
+mock fixtures and test expectations can drift out of date. Follow the
+checklist in
+[docs/sdk-fixture-refresh-checklist.md](../docs/sdk-fixture-refresh-checklist.md)
+to review mock contract responses, contract addresses, and ledger/event
+fixtures before merging contract changes. It covers which files to inspect
+(`src/testing/mockRpc.ts`, `src/clients/*.test.ts`, `src/errors.ts`,
+`src/factory.ts`), how to keep synthetic addresses and ledgers consistent,
+and the validation commands to run afterwards.
+
+## SDK walkthroughs
+
+End-to-end, copy-pasteable walkthroughs for the most common SDK workflows.
+Each uses synthetic addresses and placeholder contract IDs — never real keys
+or personal data — and notes which steps require a wallet (`signTx`) versus
+which are read-only.
+
+- **KYC** — approval, status check, tier lookup, expiry check, and
+  revocation: [docs/sdk-kyc-walkthrough.md](../docs/sdk-kyc-walkthrough.md)
+- **Invoice** — create, issue, settle, redeem, and invoice read operations:
+  [docs/sdk-invoice-walkthrough.md](../docs/sdk-invoice-walkthrough.md)
+- **Carbon credit** — issue, retirement, receipt lookup, and supply read
+  operations: [docs/sdk-carbon-credit-walkthrough.md](../docs/sdk-carbon-credit-walkthrough.md)
 
 ## Versioning and breaking changes
 
