@@ -35,12 +35,120 @@ writes; the examples below follow the same pattern in each language.
 | [`kyc_read_example.mjs`](kyc_read_example.mjs) | JavaScript (Node.js, `@veritoken/sdk`) | `node docs/examples/kyc_read_example.mjs` (repository root) |
 | [`sdk_client_factory_example.ts`](sdk_client_factory_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_client_factory_example.ts` |
 | [`sdk_health_check_example.ts`](sdk_health_check_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_health_check_example.ts` |
-| [`mainnet_readonly_example.ts`](mainnet_readonly_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/mainnet_readonly_example.ts` |
+| [`sdk_address_validation_example.ts`](sdk_address_validation_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_address_validation_example.ts` |
+| [`sdk_compliance_walkthrough.ts`](sdk_compliance_walkthrough.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_compliance_walkthrough.ts` |
+| [`sdk_property_dividend_walkthrough.ts`](sdk_property_dividend_walkthrough.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_property_dividend_walkthrough.ts` |
+
+## SDK walkthroughs
+
+Step-by-step SDK walkthroughs cover the full lifecycle of each product area,
+using the TypeScript SDK and synthetic values:
+
+| Walkthrough | Covers |
+|---|---|
+| [KYC SDK walkthrough](kyc_sdk_walkthrough.md) | Approval, status check, tier lookup, expiry check, and revocation |
+| [Invoice SDK walkthrough](invoice_sdk_walkthrough.md) | Create, issue, settle, redeem, and invoice read operations |
+| [Carbon credit SDK walkthrough](carbon_credit_sdk_walkthrough.md) | Issue, retirement, receipt lookup, and supply read operations |
+
+When contracts change, the mock contract responses, addresses, and ledgers used
+by SDK tests must be reviewed and refreshed. Follow the
+[SDK fixture refresh checklist](../sdk-fixture-refresh-checklist.md) before
+merging contract changes that affect SDK tests.
 
 The TypeScript example additionally shows the SDK's client factory and
 dependency-injection pattern (`createClients` / `ClientFactory`) — composing
 several contract clients from one config object, and swapping in a mock
 client for tests without touching a real or simulated RPC endpoint.
+
+## SDK address validation example
+
+[`sdk_address_validation_example.ts`](sdk_address_validation_example.ts)
+demonstrates the SDK's address validation helpers before any transaction is
+constructed. It runs entirely offline (no RPC endpoint, wallet secret, or
+funded account) and prints a pass/fail line for each synthetic case:
+
+- **Valid** — a well-formed Stellar public key (`G...`) and contract ID (`C...`).
+- **Malformed** — wrong length, invalid checksum, or non-base32 characters.
+- **Unsupported** — valid Stellar addresses that are not accepted for the
+  target role (for example, a secret seed `S...` or a muxed `M...` address
+  where a plain `G...` account is required).
+
+Run from the repository root:
+
+```bash
+npm install
+npm run build:sdk
+npx tsx docs/examples/sdk_address_validation_example.ts
+```
+
+The example exits `0` when every case produces the expected result and `1`
+otherwise. All addresses in the example are synthetic test vectors; never
+paste real keys or seed phrases into examples or issues.
+
+## SDK compliance walkthrough
+
+[`sdk_compliance_walkthrough.ts`](sdk_compliance_walkthrough.ts) walks through
+the compliance surface in order: reading pause state, reading and updating the
+blocklist, reading transfer rules, and calling the `can_transfer` check before
+building a transfer. Reads use simulation; writes return operation XDR and are
+only submitted when you explicitly opt in.
+
+```bash
+export VITE_COMPLIANCE_ENGINE_ID=C...   # placeholder: your compliance-engine contract ID
+export VITE_RWA_TOKEN_ID=C...           # placeholder: your rwa-token contract ID
+export STELLAR_NETWORK=testnet          # optional; testnet is the default
+npx tsx docs/examples/sdk_compliance_walkthrough.ts
+```
+
+By default the walkthrough runs in read-only mode and prints the current pause
+state, blocklist entries, transfer rules, and the `can_transfer` result for a
+synthetic sender/receiver pair. Set `VERITOKEN_EXAMPLE_SUBMIT=1` to build and
+submit the write operations (requires a funded signer configured through the
+SDK's standard signer environment variables). A `can_transfer: false` result
+is a normal answer from the contract, not an error; it means the transfer
+would be rejected under the current rules.
+
+## SDK property dividend walkthrough
+
+[`sdk_property_dividend_walkthrough.ts`](sdk_property_dividend_walkthrough.ts)
+walks through the property dividend lifecycle: querying holders, distributing
+a dividend, claiming a payout, and reconciling claimed versus distributed
+amounts. Amounts follow the SDK's integer base-unit conventions — see
+[SDK amount and precision conventions](../../sdk/README.md#amount-and-precision-conventions)
+before adapting the example to real values.
+
+```bash
+export VITE_RWA_TOKEN_ID=C...           # placeholder: your rwa-token contract ID
+export STELLAR_NETWORK=testnet          # optional; testnet is the default
+npx tsx docs/examples/sdk_property_dividend_walkthrough.ts
+```
+
+The walkthrough defaults to read-only queries (holder list and reconciliation
+totals). Set `VERITOKEN_EXAMPLE_SUBMIT=1` to build and submit the distribution
+and claim operations. Reconciliation output is informational and does not
+replace on-chain records or external accounting review.
+
+## Validation commands
+
+Each SDK example is type-checked and linted as part of the repository checks.
+The narrowest commands used to validate the examples in this directory are:
+
+```bash
+# Type-check the SDK examples (from the repository root)
+npx tsc --noEmit -p sdk/tsconfig.json
+
+# Lint the examples directory
+npx eslint docs/examples
+
+# Run the offline address validation example (no network required)
+npx tsx docs/examples/sdk_address_validation_example.ts
+```
+
+The compliance and property dividend walkthroughs require a reachable Soroban
+RPC endpoint and deployed contract IDs; they were validated in read-only mode
+against testnet. Network-dependent write paths (`VERITOKEN_EXAMPLE_SUBMIT=1`)
+were not exercised as part of documentation validation and should be verified
+against your own deployment.
 
 ## Minimal KYC status read (JavaScript)
 
