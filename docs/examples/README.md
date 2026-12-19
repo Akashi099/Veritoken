@@ -35,11 +35,63 @@ writes; the examples below follow the same pattern in each language.
 | [`kyc_read_example.mjs`](kyc_read_example.mjs) | JavaScript (Node.js, `@veritoken/sdk`) | `node docs/examples/kyc_read_example.mjs` (repository root) |
 | [`sdk_client_factory_example.ts`](sdk_client_factory_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_client_factory_example.ts` |
 | [`sdk_health_check_example.ts`](sdk_health_check_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_health_check_example.ts` |
+| [`sdk_error_handling_example.ts`](sdk_error_handling_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_error_handling_example.ts` |
+| [`sdk_typed_events_example.ts`](sdk_typed_events_example.ts) | TypeScript (`@veritoken/sdk`) | `npx tsx docs/examples/sdk_typed_events_example.ts` |
 
 The TypeScript example additionally shows the SDK's client factory and
 dependency-injection pattern (`createClients` / `ClientFactory`) — composing
 several contract clients from one config object, and swapping in a mock
 client for tests without touching a real or simulated RPC endpoint.
+
+## SDK error-handling example
+
+[`sdk_error_handling_example.ts`](sdk_error_handling_example.ts) walks through
+the six error categories an SDK caller should distinguish, using synthetic
+inputs only:
+
+1. **Validation** — malformed or missing arguments rejected before any RPC call.
+2. **RPC** — unreachable or failing RPC endpoints (network/transport errors).
+3. **Wallet** — missing, locked, or rejecting wallet/signing sources.
+4. **Submission** — transaction submission failures after signing.
+5. **Timeout** — operations that exceed the configured wait window.
+6. **Contract rejection** — on-chain contract errors returned by simulation or
+   submission (for example, a compliance or KYC rejection).
+
+Each case prints the category, a redacted error summary, and whether the
+failure is retryable. The example uses placeholder contract IDs and synthetic
+addresses; it does not sign with a real key or submit to a live network unless
+you explicitly configure a funded testnet account. Network-dependent paths are
+therefore not exercised by default. See the SDK
+[error handling](../../sdk/README.md#error-handling) section for the underlying
+error types and helpers.
+
+## Typed events example
+
+[`sdk_typed_events_example.ts`](sdk_typed_events_example.ts) demonstrates
+filtering and interpreting typed contract events for five domains:
+
+- **KYC** — approval, rejection, and revocation events.
+- **Compliance** — rule updates and compliance decision events.
+- **Invoice** — invoice metadata and status events.
+- **Dividend** — dividend declaration and distribution events.
+- **Retirement** — carbon retirement receipt events.
+
+The example shows how to filter events by contract ID and topic, decode the
+typed payload, and interpret each event's fields. It runs against synthetic
+event fixtures by default so it can be executed without a live RPC endpoint;
+pointing it at a real network requires the contract IDs below and an RPC URL.
+See the SDK [event parsing](../../sdk/README.md#event-parsing) section for the
+typed event definitions.
+
+## Client factory and contract-ID troubleshooting
+
+If `createClients` fails or a client appears to target the wrong contract, see
+the [client factory troubleshooting guide](../troubleshooting.md#client-factory-troubleshooting)
+(missing contract IDs, wrong networks, peer dependency mismatches, and stale
+clients) and the
+[contract-ID rotation guide](../troubleshooting.md#contract-id-rotation)
+for updating and verifying contract IDs without retaining stale references.
+=======
 
 ## Minimal KYC status read (JavaScript)
 
